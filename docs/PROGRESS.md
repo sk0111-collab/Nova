@@ -10,7 +10,7 @@ A task is checked only after its verification command passes, lint passes, tests
 - [ ] P0-T3 — `.env.example` with every variable in Section 4.4
 - [x] P0-T4 — `Makefile` with all targets in Section 4.2
 - [ ] P0-T5 — Lint/format config: `golangci-lint`, ESLint, Prettier, `tsc --noEmit` strict
-- [ ] P0-T6 — GitHub Actions `ci.yml`: lint, `go test ./...`, `pnpm test`, build all apps, `openapi-check`
+- [x] P0-T6 — GitHub Actions `ci.yml`: lint, `go test ./...`, `pnpm test`, build all apps, `openapi-check`
 
 **DoD P0:** clean clone → `make up` → `make lint` passes.
 
