@@ -1,0 +1,96 @@
+# Nova developer commands. Targets may no-op until the phase that implements them.
+
+# Load local environment (if present) and export it to recipes.
+ifneq (,$(wildcard .env))
+include .env
+export
+endif
+
+GOPATH_DIR := $(subst \,/,$(shell go env GOPATH))
+GOLANGCI_LINT := $(firstword $(wildcard $(GOPATH_DIR)/bin/golangci-lint.exe $(GOPATH_DIR)/bin/golangci-lint))
+ifeq ($(GOLANGCI_LINT),)
+GOLANGCI_LINT := golangci-lint
+endif
+
+MIGRATE_VERSION := v4.19.0
+MIGRATE := cd apps/api && go run -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@$(MIGRATE_VERSION)
+COMPOSE := docker compose -f deploy/docker-compose.yml
+
+.DEFAULT_GOAL := help
+
+.PHONY: help up down migrate-up migrate-down migrate-force seed seed-admin dev-api dev-worker dev-web dev-admin dev-mobile lint test e2e openapi-check tidy
+
+help: ## List available targets
+	@echo "Nova targets:"
+	@echo "  make up             Start local services (postgres, redis, minio, mailpit)"
+	@echo "  make down           Stop local services"
+	@echo "  make migrate-up     Apply database migrations"
+	@echo "  make migrate-down   Roll back the last migration"
+	@echo "  make migrate-force  Force migration version (VERSION=n)"
+	@echo "  make seed           Seed development data"
+	@echo "  make seed-admin     Seed an admin account"
+	@echo "  make dev-api        Run the API"
+	@echo "  make dev-worker     Run the background worker"
+	@echo "  make dev-web        Run the web app"
+	@echo "  make dev-admin      Run the admin app"
+	@echo "  make dev-mobile     Run the mobile app"
+	@echo "  make lint           golangci-lint + ESLint + Prettier + tsc --noEmit"
+	@echo "  make test           Unit + integration tests"
+	@echo "  make e2e            Playwright end-to-end tests"
+	@echo "  make openapi-check  Validate the OpenAPI contract"
+	@echo "  make tidy           go mod tidy + pnpm install"
+
+up: ## Start local services
+	$(COMPOSE) up -d --wait
+
+down: ## Stop local services
+	$(COMPOSE) down
+
+migrate-up: ## Apply all up migrations
+	$(MIGRATE) -path migrations -database "$(NOVA_DB_URL)" up
+
+migrate-down: ## Roll back the most recent migration
+	$(MIGRATE) -path migrations -database "$(NOVA_DB_URL)" down 1
+
+migrate-force: ## Force the migration version (used to recover a dirty database)
+	$(MIGRATE) -path migrations -database "$(NOVA_DB_URL)" force $(VERSION)
+
+seed: ## Seed development data (P8)
+	@echo "seed: not implemented yet"
+
+seed-admin: ## Seed a development admin account (P11-T1)
+	@echo "seed-admin: not implemented yet (P11-T1)"
+
+dev-api: ## Run the API server
+	cd apps/api && go run ./cmd/api
+
+dev-worker: ## Run the worker process
+	cd apps/api && go run ./cmd/worker
+
+dev-web: ## Run the web app (P5)
+	pnpm --filter nova-web dev
+
+dev-admin: ## Run the admin app (P11)
+	pnpm --filter nova-admin dev
+
+dev-mobile: ## Run the mobile app (P6)
+	pnpm --filter nova-mobile start
+
+lint: ## Lint Go and TypeScript, format check, typecheck
+	cd apps/api && $(GOLANGCI_LINT) run ./...
+	pnpm lint
+	pnpm typecheck
+
+test: ## Run all unit and integration tests
+	cd apps/api && go test ./...
+	pnpm test
+
+e2e: ## Run Playwright end-to-end tests (P5)
+	pnpm --filter nova-web e2e
+
+openapi-check: ## Validate the OpenAPI document (P1-T7)
+	@echo "openapi-check: not implemented yet (P1-T7)"
+
+tidy: ## Sync Go modules and Node dependencies
+	cd apps/api && go mod tidy
+	pnpm install

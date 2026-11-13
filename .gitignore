@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+vendor/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+
+# Go
+apps/api/bin/
+apps/api/nova-api
+apps/api/nova-worker
+*.exe
+*.test
+*.out
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local data
+data/
+*.log
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

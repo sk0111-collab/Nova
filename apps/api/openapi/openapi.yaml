@@ -1,0 +1,13 @@
+# OpenAPI 3.1 contract for the Nova API (base path /v1).
+# Every endpoint in NOVA_BUILD_SPEC.md Section 8 must be described here.
+# Filled in P1-T7.
+openapi: 3.1.0
+info:
+  title: Nova API
+  version: 0.0.0
+  description: |
+    Nova API. Generated client types are maintained from this file.
+servers:
+  - url: http://localhost:8080
+paths: {}
+components: {}

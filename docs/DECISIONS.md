@@ -1,0 +1,43 @@
+# Decisions
+
+Architecture decision records for Nova. The locked baseline decisions live in
+`NOVA_BUILD_SPEC.md` Section 2 (D1–D12). Entries here record decisions taken during the build,
+including any spec clarification approved by the human.
+
+<!-- New entries: ## ADR-00N — Title (P<phase>-T<task>) -->
+
+## ADR-001 — MinIO images come from quay.io (P0-T2, approved by human)
+
+**Context.** Section 4.3 names the image `minio/minio`. In November 2026 the official
+`minio/minio` and `minio/mc` repositories no longer exist on Docker Hub (HTTP 404).
+
+**Decision.** Use `quay.io/minio/minio` and `quay.io/minio/mc` — the same official MinIO
+software, published from MinIO's own registry. Image tags are pinned in
+`deploy/docker-compose.yml`.
+
+## ADR-002 — BOLA / T-014 suite lives with the endpoint phases (approved by human)
+
+**Context.** Section 9.3 says the object-authorization matrix is "tested in P15", but Section
+14 ends at P13 and defines no P15.
+
+**Decision.** Write the BOLA tests (test ID `T-014`) alongside the endpoints as each phase
+builds them: P2 (users/sessions), P4 (conversations/messages/receipts), P8 (social),
+P9 (groups), P11 (admin/reports). No new phase is added.
+
+## ADR-003 — MinIO images come from the pgsty mirror (P0-T2, approved by human)
+
+**Context.** ADR-001 selected `quay.io/minio/minio` and `quay.io/minio/mc`. On
+2026-11-13 the Quay registry denied anonymous pulls for both repositories
+(`401 Requires authentication`), and the Docker Hub `minio/*` repositories remain
+deleted (`404`). A replacement was therefore required for the dev stack.
+
+**Decision.** Use the pgsty mirror of the upstream MinIO release, which serves
+anonymous, digest-addressable manifests for both the server and the client:
+
+- server: `pgsty/minio:RELEASE.2026-08-04T00-00-00Z`
+- client (bucket init only): `pgsty/mc:RELEASE.2026-11-12T00-00-00Z`
+
+Both tags are pinned in `deploy/docker-compose.yml`, and ADR-001 is superseded.
+The images run the unmodified upstream MinIO binaries (verified: the server
+reports `RELEASE.2026-08-04T00-00-00Z`, commit `d88f46c`). This substitution is
+development-only; production object storage is revisited in P13.

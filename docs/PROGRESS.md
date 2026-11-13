@@ -1,0 +1,162 @@
+# PROJECT NOVA — Progress
+
+Source of truth for completed work. Every task ID from Section 14 of `NOVA_BUILD_SPEC.md`.
+A task is checked only after its verification command passes, lint passes, tests pass, and the work is committed.
+
+## P0 — Foundation
+
+- [x] P0-T1 — Create repo layout (Section 4.1), pnpm workspace, Go module, `.gitignore`, `README.md`, empty `docs/*` files
+- [ ] P0-T2 — `deploy/docker-compose.yml` with postgres, redis, minio (+ bucket init), mailpit
+- [ ] P0-T3 — `.env.example` with every variable in Section 4.4
+- [ ] P0-T4 — `Makefile` with all targets in Section 4.2
+- [ ] P0-T5 — Lint/format config: `golangci-lint`, ESLint, Prettier, `tsc --noEmit` strict
+- [ ] P0-T6 — GitHub Actions `ci.yml`: lint, `go test ./...`, `pnpm test`, build all apps, `openapi-check`
+
+**DoD P0:** clean clone → `make up` → `make lint` passes.
+
+## P1 — Backend core
+
+- [ ] P1-T1 — `internal/config`: parse + validate env (Section 4.4 startup rules)
+- [ ] P1-T2 — `internal/db`: pgxpool, `WithTx` helper; migration runner wired to `make migrate-up/down`
+- [ ] P1-T3 — Create migrations 0001–0005 exactly as Section 6
+- [ ] P1-T4 — `internal/httpx`: JSON decode, error writer (Section 7.2), pagination helpers (7.3)
+- [ ] P1-T5 — Middleware: request-id, recover, access-log, CORS, rate-limit (Redis), security headers
+- [ ] P1-T6 — `cmd/api` server with `/healthz`, `/readyz`; graceful shutdown; `cmd/worker` skeleton with ticker runner
+- [ ] P1-T7 — `openapi.yaml` skeleton + `make openapi-check`
+
+**DoD P1:** `make test` green; `/readyz` reflects dependencies.
+
+## P2 — Identity
+
+- [ ] P2-T1 — Password hashing (Argon2id params 9.2), password policy, common-password list
+- [ ] P2-T2 — `POST /auth/register`, email outbox row, `email_sender` job, Mailpit receives mail
+- [ ] P2-T3 — `verify-email`, `resend-verification`
+- [ ] P2-T4 — `login`, JWT issue, sessions table, Redis session cache, refresh rotation + reuse detection, `logout`
+- [ ] P2-T5 — Auth middleware (JWT verify + session check) and `GET /users/me`, `PATCH /users/me`
+- [ ] P2-T6 — Password forgot/reset/change (revoke sessions)
+- [ ] P2-T7 — TOTP setup/confirm/disable, recovery codes, `mfa_ticket` flow
+- [ ] P2-T8 — Passkeys register/login (go-webauthn)
+- [ ] P2-T9 — Sessions list/revoke endpoints; account deletion (soft)
+- [ ] P2-T10 — Rate limits from 9.4 on all auth endpoints
+
+**DoD P2:** full account lifecycle works via curl/httpie; anti-enumeration and rate-limit tests pass; OpenAPI updated.
+
+## P3 — Devices & keys
+
+- [ ] P3-T1 — `POST /devices`, `GET /devices`, `DELETE /devices/{id}`; new-device notification + email + WS event hook
+- [ ] P3-T2 — `PUT /keys/signed-prekey`, `POST /keys/prekeys`, `GET /keys/prekey-count`
+- [ ] P3-T3 — `POST /keys/bundles` with atomic one-time-prekey consumption
+- [ ] P3-T4 — `packages/crypto`: `E2EEEngine`, `SecureKeyStore`, `DevStaticEcdhEngine` (Section 11), safety-number function
+
+**DoD P3:** two simulated devices can register and fetch each other's bundles; engine tests pass.
+
+## P4 — Messaging backend + realtime
+
+- [ ] P4-T1 — `POST /conversations` (direct) + `GET /conversations` + `GET /conversations/{id}`
+- [ ] P4-T2 — `POST /messages` full algorithm (Section 8.5) incl. `device_mismatch` and idempotency
+- [ ] P4-T3 — WS: ticket endpoint, connect, hello, drain, ack, ping/pong, close codes (Section 10)
+- [ ] P4-T4 — Redis pub/sub fan-out + `outbox_publisher`
+- [ ] P4-T5 — Receipts: delivered (on ack) and read (`/receipts/read`) + WS `receipt` frames; `/conversations/{id}/meta`
+- [ ] P4-T6 — `envelope_expiry`, `message_meta_purge` jobs
+- [ ] P4-T7 — `prekeys_low` event when device's one-time count < 20
+- [ ] P4-T8 — DB inspection test: after sending, no table contains plaintext
+
+**DoD P4:** a Go integration test registers two users with two devices each, exchanges messages online and offline, verifies ticks, and verifies no plaintext in DB.
+
+## P5 — Web app: auth + chat
+
+- [ ] P5-T1 — Next.js app scaffold, tokens/theme, layout, API client package, error boundary
+- [ ] P5-T2 — Auth screens (register, verify, login, MFA step, forgot/reset)
+- [ ] P5-T3 — Session handling (memory token, silent refresh, 401 retry)
+- [ ] P5-T4 — Device registration on first login + IndexedDB key store
+- [ ] P5-T5 — WS manager with reconnect/backoff + dedupe store
+- [ ] P5-T6 — Conversation list, chat screen, composer, optimistic send, ticks
+- [ ] P5-T7 — Offline behaviour: user B offline, A sends, B reconnects and receives exactly once
+- [ ] P5-T8 — Safety-number screen + new-device system message
+- [ ] P5-T9 — Settings: security (MFA, passkeys, password), devices (list/revoke), sessions
+
+**DoD P5:** two users can register, verify, log in, and chat end to end with delivery ticks; DB contains no plaintext.
+
+## P6 — Mobile app
+
+- [ ] P6-T1 — Expo dev-build scaffold, Expo Router tabs, tokens, API client
+- [ ] P6-T2 — Auth screens + SecureStore session handling
+- [ ] P6-T3 — Device registration, key storage, SQLite local store
+- [ ] P6-T4 — WS manager (foreground/background aware), chat list, chat screen
+- [ ] P6-T5 — Settings: devices, security, privacy, app lock
+- [ ] P6-T6 — Push registration with log-only provider; generic payload assertion
+
+**DoD P6:** web ↔ iOS ↔ Android messaging works in both directions including offline delivery.
+
+## P7 — Encrypted media
+
+- [ ] P7-T1 — Backend: attachments create/complete/get with presigned URLs, membership checks, expiry job
+- [ ] P7-T2 — Client media crypto (Section 11.6) in `packages/crypto`
+- [ ] P7-T3 — Web + mobile: send/receive images, files, voice-note (record → encrypt → send) with previews
+- [ ] P7-T4 — Inspect MinIO object: confirm ciphertext only (test compares bytes against plaintext)
+
+**DoD P7:** images/files arrive intact; stored objects are unreadable.
+
+## P8 — Social
+
+- [ ] P8-T1 — Profiles, avatar upload, visibility (public/private)
+- [ ] P8-T2 — Follow / unfollow / requests / accept / reject; block/unblock
+- [ ] P8-T3 — Public media upload + magic-byte verification
+- [ ] P8-T4 — Posts CRUD, hashtags, likes, comments, counters, notifications
+- [ ] P8-T5 — Home feed + explore feed (cursor pagination, block filtering)
+- [ ] P8-T6 — Stories (create, feed, view, expiry job)
+- [ ] P8-T7 — Search users/posts/hashtags (`pg_trgm`)
+- [ ] P8-T8 — Web UI: feed, explore, create, profile, notifications
+- [ ] P8-T9 — Mobile UI for the same
+
+**DoD P8:** full social loop works across web and mobile; every endpoint has BOLA tests per Section 9.3.
+
+## P9 — Groups
+
+- [ ] P9-T1 — Group create/members/roles/rename + `group_events`
+- [ ] P9-T2 — Group sending via per-device fan-out (reuses `/messages`) with `device_mismatch` on membership change
+- [ ] P9-T3 — Web + mobile group UI (create, info, add/remove, leave, system messages)
+- [ ] P9-T4 — Document the group security limits in `docs/THREAT_MODEL.md`
+
+**DoD P9:** groups of up to 256 work; removed members cannot receive future messages.
+
+## P10 — Notifications
+
+- [ ] P10-T1 — In-app notifications list + WS `notification` frames + unread badge
+- [ ] P10-T2 — `Pusher` interface; `LogPusher` (dev); FCM/APNs/WebPush adapters behind config
+- [ ] P10-T3 — Payload-privacy test: assert every push payload equals one of the allowed generic shapes
+
+**DoD P10:** notifications work in dev; push payload privacy test enforced in CI.
+
+## P11 — Admin & moderation
+
+- [ ] P11-T1 — Admin auth (separate secret, TOTP mandatory, 10-min tokens), seed script `make seed-admin`
+- [ ] P11-T2 — Role checks + audit logging on all admin endpoints
+- [ ] P11-T3 — User-side `POST /reports`
+- [ ] P11-T4 — Admin: users, reports queue/resolve, suspend/reinstate/revoke, content removal
+- [ ] P11-T5 — Security events endpoint (failed-login and rate-limit counters, device-registration spikes)
+- [ ] P11-T6 — Admin web app UI (Section 12.4)
+- [ ] P11-T7 — Test proving no admin endpoint exposes envelopes/ciphertext
+
+**DoD P11:** moderators can action reports; audit log is append-only (UPDATE/DELETE fail).
+
+## P12 — Production cryptography and calls (requires human decisions)
+
+- [ ] P12-T1 — Evaluate and select an audited Signal-protocol implementation per Section 11.4; write `docs/DECISIONS.md` entry; stop and ask the human before adopting
+- [ ] P12-T2 — Implement `SignalEngine` against `E2EEEngine`; add kyber/PQ prekey columns via migration `0006`; migrate clients
+- [ ] P12-T3 — CI guard: production build fails if `NOVA_CRYPTO_ENGINE=dev-static-ecdh` or engine `isProductionSafe=false`
+- [ ] P12-T4 — (Optional, needs human go-ahead) Calls: WebRTC signaling over WS, coturn in compose, 1:1 audio/video; group calls via SFU later
+- [ ] P12-T5 — Evaluate MLS for groups; write recommendation in `docs/DECISIONS.md` (no implementation without approval)
+
+**DoD P12:** dev engine cannot be shipped; production engine passes all messaging tests.
+
+## P13 — Hardening, observability, deployment
+
+- [ ] P13-T1 — Observability: Prometheus metrics (`/metrics` on separate internal port), OpenTelemetry tracing, structured logs; Grafana dashboard JSON
+- [ ] P13-T2 — Load tests with k6: 10k concurrent WS, message burst, feed reads; record results in `docs/LOAD_TEST.md`
+- [ ] P13-T3 — Security tests in CI: Semgrep, Trivy, `govulncheck`, `pnpm audit`, OWASP ZAP baseline against staging stack
+- [ ] P13-T4 — Dockerfiles (multi-stage, non-root user), Kustomize manifests (`deploy/k8s`), Terraform skeleton (`deploy/terraform`)
+- [ ] P13-T5 — Backup/restore runbook and a tested restore drill; incident-response doc
+- [ ] P13-T6 — Legal pages stubs (privacy policy, terms), data export + account deletion flows verified
+
+**DoD P13:** Section 17 launch checklist fully satisfied or each gap explicitly accepted by the human.
