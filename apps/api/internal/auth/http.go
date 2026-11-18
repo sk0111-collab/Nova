@@ -23,11 +23,13 @@ func NewHandler(service *Service) http.Handler {
 	h := &Handler{service: service}
 	r := chi.NewRouter()
 	r.Post("/register", h.register)
+	r.Post("/verify-email", h.verifyEmail)
+	r.Post("/resend-verification", h.resendVerification)
 	return r
 }
 
 func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
-	if _, err := clientKind(r); err != nil {
+	if err := clientKind(r); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
@@ -56,12 +58,54 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func clientKind(r *http.Request) (string, error) {
+func (h *Handler) verifyEmail(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req struct {
+		Token string `json:"token" validate:"required"`
+	}
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := h.service.VerifyEmail(r.Context(), req.Token); err != nil {
+		if errors.Is(err, ErrInvalidToken) {
+			httpx.WriteError(w, httpx.ValidationError("Invalid or expired token", nil))
+			return
+		}
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusNoContent, nil)
+}
+
+func (h *Handler) resendVerification(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req struct {
+		Email string `json:"email" validate:"required,email,max=254"`
+	}
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := h.service.ResendVerification(r.Context(), req.Email); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, nil)
+}
+
+func clientKind(r *http.Request) error {
 	switch strings.ToLower(strings.TrimSpace(r.Header.Get("X-Nova-Client"))) {
 	case "web", "ios", "android":
-		return strings.ToLower(strings.TrimSpace(r.Header.Get("X-Nova-Client"))), nil
+		return nil
 	default:
-		return "", httpx.ValidationError("X-Nova-Client must be web, ios, or android", nil)
+		return httpx.ValidationError("X-Nova-Client must be web, ios, or android", nil)
 	}
 }
 

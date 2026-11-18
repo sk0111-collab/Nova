@@ -48,16 +48,17 @@ type TokenResult struct {
 }
 
 // NewToken returns a 32-byte crypto/rand token encoded with base64url. The raw
-// value is sent once; only the hash is persisted.
+// value is sent once; only the hash of that exact value is persisted, matching
+// TokenHash so VerifyEmail and refresh can recompute the same digest.
 func NewToken() (TokenResult, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return TokenResult{}, fmt.Errorf("generate token: %w", err)
 	}
-	digest := sha256.Sum256(raw)
+	value := base64.RawURLEncoding.EncodeToString(raw)
 	return TokenResult{
-		Value: base64.RawURLEncoding.EncodeToString(raw),
-		Hash:  digest[:],
+		Value: value,
+		Hash:  TokenHash(value),
 	}, nil
 }
 
