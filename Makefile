@@ -6,14 +6,17 @@ include .env
 export
 endif
 
+# Used by `make migrate-*` when no .env is present.
+NOVA_DB_URL ?= postgres://nova:nova_dev@localhost:5432/nova?sslmode=disable
+export NOVA_DB_URL
+
 GOPATH_DIR := $(subst \,/,$(shell go env GOPATH))
 GOLANGCI_LINT := $(firstword $(wildcard $(GOPATH_DIR)/bin/golangci-lint.exe $(GOPATH_DIR)/bin/golangci-lint))
 ifeq ($(GOLANGCI_LINT),)
 GOLANGCI_LINT := golangci-lint
 endif
 
-MIGRATE_VERSION := v4.19.0
-MIGRATE := cd apps/api && go run -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@$(MIGRATE_VERSION)
+MIGRATE := cd apps/api && go run ./cmd/migrate
 COMPOSE := docker compose -f deploy/docker-compose.yml
 
 .DEFAULT_GOAL := help
@@ -47,13 +50,13 @@ down: ## Stop local services
 	$(COMPOSE) down
 
 migrate-up: ## Apply all up migrations
-	$(MIGRATE) -path migrations -database "$(NOVA_DB_URL)" up
+	$(MIGRATE) up
 
 migrate-down: ## Roll back the most recent migration
-	$(MIGRATE) -path migrations -database "$(NOVA_DB_URL)" down 1
+	$(MIGRATE) down 1
 
 migrate-force: ## Force the migration version (used to recover a dirty database)
-	$(MIGRATE) -path migrations -database "$(NOVA_DB_URL)" force $(VERSION)
+	$(MIGRATE) force $(VERSION)
 
 seed: ## Seed development data (P8)
 	@echo "seed: not implemented yet"
@@ -88,8 +91,8 @@ test: ## Run all unit and integration tests
 e2e: ## Run Playwright end-to-end tests (P5)
 	pnpm --filter nova-web e2e
 
-openapi-check: ## Validate the OpenAPI document (P1-T7)
-	@echo "openapi-check: not implemented yet (P1-T7)"
+openapi-check: ## Validate the OpenAPI document
+	cd apps/api && go run ./cmd/openapi-validate openapi/openapi.yaml
 
 tidy: ## Sync Go modules and Node dependencies
 	cd apps/api && go mod tidy
