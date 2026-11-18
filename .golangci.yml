@@ -25,6 +25,11 @@ linters:
       - comments
       - common-false-positives
       - legacy
+    rules:
+      # Test fixtures deliberately contain dev-only "secrets".
+      - path: _test\.go
+        linters:
+          - gosec
 
 formatters:
   enable:
