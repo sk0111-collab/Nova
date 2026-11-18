@@ -35,8 +35,8 @@ const DataKeyBytes = 32
 // Development-only placeholder values shipped in .env.example. They must be
 // replaced before staging or production startup.
 const (
-	placeholderJWTSecret      = "ZGV2LW9ubHktand0LXNlY3JldC1yZXBsYWNlLW1lLTMyYnl0ZXM="
-	placeholderAdminJWTSecret = "ZGV2LW9ubHktYWRtaW4tand0LXNlY3JldC1yZXBsYWNlLW1lLTMyYnk="
+	placeholderJWTSecret      = "ZGV2LW9ubHktand0LXNlY3JldC1yZXBsYWNlLW1lLTMyYnl0ZXM="     //nolint:gosec // dev placeholder, not a credential
+	placeholderAdminJWTSecret = "ZGV2LW9ubHktYWRtaW4tand0LXNlY3JldC1yZXBsYWNlLW1lLTMyYnk=" //nolint:gosec // dev placeholder, not a credential
 	placeholderDataKey        = "ZGV2LW9ubHktZGF0YS1rZXktZG8tbm90LXVzZSEhISE="
 	placeholderS3AccessKey    = "minioadmin"
 	placeholderS3SecretKey    = "minioadmin"
