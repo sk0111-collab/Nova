@@ -34,7 +34,7 @@ A task is checked only after its verification command passes, lint passes, tests
 - [x] P2-T4 — `login`, JWT issue, sessions table, Redis session cache, refresh rotation + reuse detection, `logout`
 - [x] P2-T5 — Auth middleware (JWT verify + session check) and `GET /users/me`, `PATCH /users/me`
 - [x] P2-T6 — Password forgot/reset/change (revoke sessions)
-- [ ] P2-T7 — TOTP setup/confirm/disable, recovery codes, `mfa_ticket` flow
+- [x] P2-T7 — TOTP setup/confirm/disable, recovery codes, `mfa_ticket` flow
 - [ ] P2-T8 — Passkeys register/login (go-webauthn)
 - [ ] P2-T9 — Sessions list/revoke endpoints; account deletion (soft)
 - [ ] P2-T10 — Rate limits from 9.4 on all auth endpoints

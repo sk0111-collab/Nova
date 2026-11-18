@@ -301,6 +301,127 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/auth/mfa/verify:
+    post:
+      summary: Complete an MFA challenge
+      description: The ticket allows at most five failed attempts and is single-use.
+      operationId: mfaVerify
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mfa_ticket, code]
+              properties:
+                mfa_ticket:
+                  type: string
+                code:
+                  type: string
+                  description: Six-digit TOTP code or a recovery code.
+      responses:
+        "200":
+          description: Token pair
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/auth/mfa/totp/setup:
+    post:
+      summary: Begin TOTP enrollment
+      operationId: mfaTOTPSetup
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      responses:
+        "200":
+          description: Authenticator URI and one-time secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [otpauth_uri, secret]
+                properties:
+                  otpauth_uri:
+                    type: string
+                  secret:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/auth/mfa/totp/confirm:
+    post:
+      summary: Confirm TOTP enrollment
+      operationId: mfaTOTPConfirm
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+      responses:
+        "200":
+          description: Ten single-use recovery codes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recovery_codes]
+                properties:
+                  recovery_codes:
+                    type: array
+                    items:
+                      type: string
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/auth/mfa/totp/disable:
+    post:
+      summary: Disable TOTP
+      operationId: mfaTOTPDisable
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, code]
+              properties:
+                password:
+                  type: string
+                code:
+                  type: string
+      responses:
+        "204":
+          description: TOTP disabled
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /v1/users/me:
     get:
       summary: Get the caller's profile, settings, and counters

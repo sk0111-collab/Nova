@@ -29,10 +29,14 @@ func NewHandler(service *Service) http.Handler {
 	r.Post("/refresh", h.refresh)
 	r.Post("/password/forgot", h.passwordForgot)
 	r.Post("/password/reset", h.passwordReset)
+	r.Post("/mfa/verify", h.mfaVerify)
 	r.Group(func(r chi.Router) {
 		r.Use(h.service.RequireAuth)
 		r.Post("/logout", h.logout)
 		r.Post("/password/change", h.passwordChange)
+		r.Post("/mfa/totp/setup", h.mfaTOTPSetup)
+		r.Post("/mfa/totp/confirm", h.mfaTOTPConfirm)
+		r.Post("/mfa/totp/disable", h.mfaTOTPDisable)
 	})
 	return r
 }
@@ -295,6 +299,108 @@ func (h *Handler) passwordChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusNoContent, nil)
+}
+
+func (h *Handler) mfaTOTPSetup(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, httpx.UnauthorizedError("Authentication required"))
+		return
+	}
+	setup, err := h.service.TOTPSetup(r.Context(), userID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, setup)
+}
+
+func (h *Handler) mfaTOTPConfirm(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req struct {
+		Code string `json:"code" validate:"required"`
+	}
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, httpx.UnauthorizedError("Authentication required"))
+		return
+	}
+	codes, err := h.service.TOTPConfirm(r.Context(), userID, req.Code)
+	if err != nil {
+		writeMFAError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"recovery_codes": codes})
+}
+
+func (h *Handler) mfaTOTPDisable(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req struct {
+		Password string `json:"password" validate:"required"`
+		Code     string `json:"code" validate:"required"`
+	}
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, httpx.UnauthorizedError("Authentication required"))
+		return
+	}
+	if err := h.service.TOTPDisable(r.Context(), userID, req.Password, req.Code); err != nil {
+		writeMFAError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusNoContent, nil)
+}
+
+func (h *Handler) mfaVerify(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req struct {
+		MFATicket string `json:"mfa_ticket" validate:"required"`
+		Code      string `json:"code" validate:"required"`
+	}
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	result, err := h.service.VerifyMFA(r.Context(), req.MFATicket, req.Code)
+	if err != nil {
+		writeMFAError(w, err)
+		return
+	}
+	h.writeTokenPair(w, r, result.Tokens)
+}
+
+func writeMFAError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrInvalidMFATicket):
+		httpx.WriteError(w, httpx.UnauthorizedError("Invalid or expired MFA ticket"))
+	case errors.Is(err, ErrInvalidMFACode), errors.Is(err, ErrInvalidToken), errors.Is(err, ErrMFAUnavailable):
+		httpx.WriteError(w, httpx.ValidationError("Invalid MFA code", nil))
+	case errors.Is(err, ErrInvalidCredentials):
+		httpx.WriteError(w, httpx.UnauthorizedError("Invalid password"))
+	default:
+		httpx.WriteError(w, err)
+	}
 }
 
 func clientKind(r *http.Request) error {
