@@ -10,6 +10,10 @@ endif
 NOVA_DB_URL ?= postgres://nova:nova_dev@localhost:5432/nova?sslmode=disable
 export NOVA_DB_URL
 
+# Serialize Go package builds: parallel compilation thrashes some dev hosts.
+GOFLAGS ?= -p=1
+export GOFLAGS
+
 GOPATH_DIR := $(subst \,/,$(shell go env GOPATH))
 GOLANGCI_LINT := $(firstword $(wildcard $(GOPATH_DIR)/bin/golangci-lint.exe $(GOPATH_DIR)/bin/golangci-lint))
 ifeq ($(GOLANGCI_LINT),)
@@ -80,7 +84,7 @@ dev-mobile: ## Run the mobile app (P6)
 	pnpm --filter nova-mobile start
 
 lint: ## Lint Go and TypeScript, format check, typecheck
-	cd apps/api && $(GOLANGCI_LINT) run ./...
+	cd apps/api && $(GOLANGCI_LINT) run --concurrency=1 ./...
 	pnpm lint
 	pnpm typecheck
 
