@@ -1,0 +1,10 @@
+DROP TABLE IF EXISTS email_outbox;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS email_tokens;
+DROP TABLE IF EXISTS passkeys;
+DROP TABLE IF EXISTS mfa_recovery_codes;
+DROP TABLE IF EXISTS user_credentials;
+DROP TABLE IF EXISTS user_profiles;
+DROP TABLE IF EXISTS users;
+DROP EXTENSION IF EXISTS pg_trgm;
+DROP EXTENSION IF EXISTS citext;
