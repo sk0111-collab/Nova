@@ -1,13 +1,97 @@
-# OpenAPI 3.1 contract for the Nova API (base path /v1).
-# Every endpoint in NOVA_BUILD_SPEC.md Section 8 must be described here.
-# Filled in P1-T7.
-openapi: 3.1.0
+openapi: 3.0.3
 info:
   title: Nova API
-  version: 0.0.0
+  version: 0.1.0
   description: |
-    Nova API. Generated client types are maintained from this file.
+    Project Nova HTTP contract. All application routes live under `/v1`;
+    health probes are unversioned. This document is extended in every phase
+    that adds an endpoint (Section 7.5).
 servers:
   - url: http://localhost:8080
-paths: {}
-components: {}
+    description: Local development
+
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      operationId: getHealthz
+      security: []
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+
+  /readyz:
+    get:
+      summary: Readiness probe
+      description: Returns 200 only when PostgreSQL and Redis both respond.
+      operationId: getReadyz
+      security: []
+      responses:
+        "200":
+          description: Dependencies are reachable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: At least one dependency is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Readiness:
+      type: object
+      required: [status, checks]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [ok, unavailable]
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - validation_failed
+                - unauthorized
+                - forbidden
+                - not_found
+                - conflict
+                - device_mismatch
+                - too_large
+                - rate_limited
+                - internal
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties: true

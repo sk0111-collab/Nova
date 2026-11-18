@@ -22,7 +22,7 @@ A task is checked only after its verification command passes, lint passes, tests
 - [x] P1-T4 — `internal/httpx`: JSON decode, error writer (Section 7.2), pagination helpers (7.3)
 - [x] P1-T5 — Middleware: request-id, recover, access-log, CORS, rate-limit (Redis), security headers
 - [x] P1-T6 — `cmd/api` server with `/healthz`, `/readyz`; graceful shutdown; `cmd/worker` skeleton with ticker runner
-- [ ] P1-T7 — `openapi.yaml` skeleton + `make openapi-check`
+- [x] P1-T7 — `openapi.yaml` skeleton + `make openapi-check`
 
 **DoD P1:** `make test` green; `/readyz` reflects dependencies.
 
