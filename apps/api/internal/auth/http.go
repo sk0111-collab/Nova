@@ -25,6 +25,12 @@ func NewHandler(service *Service) http.Handler {
 	r.Post("/register", h.register)
 	r.Post("/verify-email", h.verifyEmail)
 	r.Post("/resend-verification", h.resendVerification)
+	r.Post("/login", h.login)
+	r.Post("/refresh", h.refresh)
+	r.Group(func(r chi.Router) {
+		r.Use(h.service.RequireAuth)
+		r.Post("/logout", h.logout)
+	})
 	return r
 }
 
@@ -100,6 +106,121 @@ func (h *Handler) resendVerification(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusAccepted, nil)
 }
 
+func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req struct {
+		Identifier string `json:"identifier" validate:"required"`
+		Password   string `json:"password" validate:"required"`
+	}
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	result, err := h.service.Login(r.Context(), req.Identifier, req.Password,
+		clientKindValue(r), r.UserAgent(), requestClientIP(r))
+	if err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			httpx.WriteError(w, httpx.UnauthorizedError("Invalid credentials"))
+			return
+		}
+		if errors.Is(err, ErrEmailUnverified) {
+			e := httpx.NewError(http.StatusForbidden, "forbidden", "Email is not verified", map[string]string{"reason": "email_unverified"})
+			httpx.WriteError(w, e)
+			return
+		}
+		httpx.WriteError(w, err)
+		return
+	}
+	if result.MFARequired {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"mfa_required": true,
+			"mfa_ticket":   result.MFATicket,
+		})
+		return
+	}
+	h.writeTokenPair(w, r, result.Tokens)
+}
+
+func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	client := clientKindValue(r)
+	rawToken := ""
+	if client == "web" {
+		if cookie, err := r.Cookie("nova_rt"); err == nil {
+			rawToken = cookie.Value
+		}
+	} else {
+		var req struct {
+			RefreshToken string `json:"refresh_token" validate:"required"`
+		}
+		if err := decodeAndValidate(w, r, &req); err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		rawToken = req.RefreshToken
+	}
+	if rawToken == "" {
+		httpx.WriteError(w, httpx.UnauthorizedError("Refresh token is required"))
+		return
+	}
+	pair, err := h.service.Refresh(r.Context(), rawToken, client, r.UserAgent(), requestClientIP(r))
+	if err != nil {
+		if errors.Is(err, ErrInvalidRefreshToken) {
+			httpx.WriteError(w, httpx.UnauthorizedError("Invalid refresh token"))
+			return
+		}
+		httpx.WriteError(w, err)
+		return
+	}
+	h.writeTokenPair(w, r, &pair)
+}
+
+func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	sessionID, ok := SessionIDFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, httpx.UnauthorizedError("Authentication required"))
+		return
+	}
+	if err := h.service.Logout(r.Context(), sessionID); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     "nova_rt",
+		Value:    "",
+		Path:     "/v1/auth",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteStrictMode,
+	})
+	httpx.WriteJSON(w, http.StatusNoContent, nil)
+}
+
+// writeTokenPair serializes tokens. Web clients receive the refresh token only
+// in an HttpOnly cookie; mobile clients receive it in JSON (Section 8.1).
+func (h *Handler) writeTokenPair(w http.ResponseWriter, r *http.Request, pair *TokenPair) {
+	if clientKindValue(r) == "web" {
+		http.SetCookie(w, &http.Cookie{
+			Name:     "nova_rt",
+			Value:    pair.RefreshToken,
+			Path:     "/v1/auth",
+			MaxAge:   int(refreshTokenTTL.Seconds()),
+			HttpOnly: true,
+			Secure:   true,
+			SameSite: http.SameSiteStrictMode,
+		})
+		pair.RefreshToken = ""
+	}
+	httpx.WriteJSON(w, http.StatusOK, pair)
+}
+
 func clientKind(r *http.Request) error {
 	switch strings.ToLower(strings.TrimSpace(r.Header.Get("X-Nova-Client"))) {
 	case "web", "ios", "android":
@@ -107,6 +228,10 @@ func clientKind(r *http.Request) error {
 	default:
 		return httpx.ValidationError("X-Nova-Client must be web, ios, or android", nil)
 	}
+}
+
+func clientKindValue(r *http.Request) string {
+	return strings.ToLower(strings.TrimSpace(r.Header.Get("X-Nova-Client")))
 }
 
 func decodeAndValidate(w http.ResponseWriter, r *http.Request, dst any) error {

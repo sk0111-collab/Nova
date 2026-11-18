@@ -49,12 +49,208 @@ paths:
               schema:
                 $ref: "#/components/schemas/Readiness"
 
+  /v1/auth/register:
+    post:
+      summary: Register a new account
+      description: |
+        Always returns the same response for a repeated email address. A
+        verification message is queued via the outbox; registration does not
+        sign the user in.
+      operationId: register
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Account created or email already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "409":
+          description: Username is already taken
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/auth/verify-email:
+    post:
+      summary: Consume an email verification token
+      operationId: verifyEmail
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        "204":
+          description: Email verified
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /v1/auth/resend-verification:
+    post:
+      summary: Resend a verification email
+      description: Always returns 202, including for unknown or verified addresses.
+      operationId: resendVerification
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        "202":
+          description: Request accepted
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /v1/auth/login:
+    post:
+      summary: Sign in with a password
+      description: |
+        Web clients receive the refresh token only in the `nova_rt` cookie.
+        Mobile clients receive it in the JSON body.
+      operationId: login
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Token pair or MFA challenge
+          headers:
+            Set-Cookie:
+              description: Refresh token cookie for web clients
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/TokenPair"
+                  - $ref: "#/components/schemas/MFAChallenge"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Email is not verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/auth/refresh:
+    post:
+      summary: Rotate a refresh token
+      description: |
+        Web clients send the `nova_rt` cookie; mobile clients send
+        `refresh_token` in the JSON body. Reuse of a rotated token revokes the
+        whole token family.
+      operationId: refresh
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token:
+                  type: string
+                  description: Required for ios/android clients; ignored for web clients.
+      responses:
+        "200":
+          description: Rotated token pair
+          headers:
+            Set-Cookie:
+              description: Replacement refresh token cookie for web clients
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/auth/logout:
+    post:
+      summary: Revoke the current session
+      operationId: logout
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      responses:
+        "204":
+          description: Session revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+
+  parameters:
+    NovaClient:
+      name: X-Nova-Client
+      in: header
+      required: true
+      description: Client platform; required on every auth call (Section 8.1).
+      schema:
+        type: string
+        enum: [web, ios, android]
+
+  responses:
+    ValidationFailed:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Invalid or revoked credentials/session
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
 
   schemas:
     Readiness:
@@ -95,3 +291,79 @@ components:
             details:
               type: object
               additionalProperties: true
+
+    RegisterRequest:
+      type: object
+      required: [email, username, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        username:
+          type: string
+          maxLength: 30
+        password:
+          type: string
+
+    RegisterResponse:
+      type: object
+      required: [user_id, verification_sent]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        verification_sent:
+          type: boolean
+
+    LoginRequest:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier:
+          type: string
+          description: Email address or username.
+        password:
+          type: string
+
+    UserSummary:
+      type: object
+      required: [id, username, email, display_name, email_verified]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        email_verified:
+          type: boolean
+
+    TokenPair:
+      type: object
+      required: [access_token, expires_in]
+      properties:
+        access_token:
+          type: string
+        expires_in:
+          type: integer
+          description: Access-token lifetime in seconds (900).
+        refresh_token:
+          type: string
+          description: Present only for ios/android clients.
+        user:
+          $ref: "#/components/schemas/UserSummary"
+
+    MFAChallenge:
+      type: object
+      required: [mfa_required, mfa_ticket]
+      properties:
+        mfa_required:
+          type: boolean
+          enum: [true]
+        mfa_ticket:
+          type: string
