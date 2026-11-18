@@ -1,0 +1,129 @@
+package users
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-playground/validator/v10"
+
+	"github.com/nova/nova/apps/api/internal/auth"
+	"github.com/nova/nova/apps/api/internal/httpx"
+)
+
+var requestValidator = validator.New(validator.WithRequiredStructEnabled())
+
+var allowedSettings = map[string]struct{}{
+	"read_receipts": {},
+	"show_presence": {},
+	"show_typing":   {},
+}
+
+// Handler exposes /users routes from Section 8.2.
+type Handler struct {
+	service *Service
+}
+
+// NewHandler builds the users router. requireAuth is the access-token middleware
+// from the auth package; active-user enforcement ("S") is applied here.
+func NewHandler(service *Service, requireAuth func(http.Handler) http.Handler) http.Handler {
+	h := &Handler{service: service}
+	r := chi.NewRouter()
+	r.Group(func(r chi.Router) {
+		r.Use(requireAuth)
+		r.Use(service.requireActive)
+		r.Get("/me", h.getMe)
+		r.Patch("/me", h.patchMe)
+	})
+	return r
+}
+
+func (s *Service) requireActive(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := auth.UserIDFromContext(r.Context())
+		if !ok {
+			httpx.WriteError(w, httpx.UnauthorizedError("Authentication required"))
+			return
+		}
+		active, err := s.Active(r.Context(), userID)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		if !active {
+			httpx.WriteError(w, httpx.NewError(http.StatusForbidden, "forbidden", "Account is not active", nil))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *Handler) getMe(w http.ResponseWriter, r *http.Request) {
+	profile, err := h.service.GetMe(r.Context(), authUserID(r))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, profile)
+}
+
+func (h *Handler) patchMe(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		DisplayName *string          `json:"display_name" validate:"omitempty,max=100"`
+		Bio         *string          `json:"bio" validate:"omitempty,max=300"`
+		Visibility  *string          `json:"visibility" validate:"omitempty,oneof=public private"`
+		Settings    *map[string]bool `json:"settings"`
+	}
+	if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := requestValidator.Struct(&req); err != nil {
+		httpx.WriteError(w, httpx.ValidationError("Invalid profile update", validationDetails(err)))
+		return
+	}
+	if req.Settings != nil {
+		for key := range *req.Settings {
+			if _, ok := allowedSettings[key]; !ok {
+				httpx.WriteError(w, httpx.ValidationError("Unknown setting", map[string]string{"settings": key}))
+				return
+			}
+		}
+	}
+
+	profile, err := h.service.UpdateMe(r.Context(), authUserID(r), Patch{
+		DisplayName: req.DisplayName,
+		Bio:         req.Bio,
+		Visibility:  req.Visibility,
+		Settings:    req.Settings,
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, profile)
+}
+
+func authUserID(r *http.Request) string {
+	id, _ := auth.UserIDFromContext(r.Context())
+	return id
+}
+
+func writeServiceError(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrUserNotFound) {
+		httpx.WriteError(w, httpx.NotFoundError("User not found"))
+		return
+	}
+	httpx.WriteError(w, err)
+}
+
+func validationDetails(err error) map[string]string {
+	details := make(map[string]string)
+	var fieldErrs validator.ValidationErrors
+	if errors.As(err, &fieldErrs) {
+		for _, fieldErr := range fieldErrs {
+			details[fieldErr.Field()] = fieldErr.Tag()
+		}
+	}
+	return details
+}

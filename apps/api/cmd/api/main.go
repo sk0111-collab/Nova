@@ -18,6 +18,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/db"
 	"github.com/nova/nova/apps/api/internal/middleware"
+	"github.com/nova/nova/apps/api/internal/users"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -55,7 +56,9 @@ func run() error {
 	defer func() { _ = rdb.Close() }()
 
 	identity := auth.NewService(database, rdb, cfg, logger)
-	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger, auth.NewHandler(identity))
+	profiles := users.NewService(database)
+	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
+		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,

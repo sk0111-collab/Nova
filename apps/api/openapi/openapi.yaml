@@ -221,6 +221,71 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/users/me:
+    get:
+      summary: Get the caller's profile, settings, and counters
+      operationId: getMe
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Own profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Account is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      summary: Update the caller's profile
+      operationId: patchMe
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name:
+                  type: string
+                  maxLength: 100
+                bio:
+                  type: string
+                  maxLength: 300
+                visibility:
+                  type: string
+                  enum: [public, private]
+                settings:
+                  type: object
+                  description: Only read_receipts, show_presence and show_typing are allowed.
+                  additionalProperties:
+                    type: boolean
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Account is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -291,6 +356,61 @@ components:
             details:
               type: object
               additionalProperties: true
+
+    ProfileCounts:
+      type: object
+      required: [followers, following, posts]
+      properties:
+        followers:
+          type: integer
+        following:
+          type: integer
+        posts:
+          type: integer
+
+    Profile:
+      type: object
+      required:
+        - id
+        - username
+        - email
+        - email_verified
+        - display_name
+        - bio
+        - visibility
+        - settings
+        - counts
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        email_verified:
+          type: boolean
+        display_name:
+          type: string
+        bio:
+          type: string
+        avatar_key:
+          type: string
+          nullable: true
+        visibility:
+          type: string
+          enum: [public, private]
+        settings:
+          type: object
+          additionalProperties:
+            type: boolean
+        counts:
+          $ref: "#/components/schemas/ProfileCounts"
+        created_at:
+          type: string
+          format: date-time
 
     RegisterRequest:
       type: object

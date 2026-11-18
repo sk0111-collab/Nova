@@ -28,7 +28,9 @@ func (p redisPinger) Ping(ctx context.Context) error {
 	return p.client.Ping(ctx).Err()
 }
 
-func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, authHandler ...http.Handler) http.Handler {
+// newRouter builds the HTTP handler. Optional handlers are mounted in order:
+// handlers[0] at /v1/auth and handlers[1] at /v1/users. Tests omit both.
+func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, handlers ...http.Handler) http.Handler {
 	router := chi.NewRouter()
 
 	router.Use(middleware.RequestID)
@@ -74,9 +76,14 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"status": "ok", "checks": checks})
 	})
 
-	if len(authHandler) > 0 && authHandler[0] != nil {
+	if len(handlers) > 0 && handlers[0] != nil {
 		router.Route("/v1/auth", func(r chi.Router) {
-			r.Mount("/", authHandler[0])
+			r.Mount("/", handlers[0])
+		})
+	}
+	if len(handlers) > 1 && handlers[1] != nil {
+		router.Route("/v1/users", func(r chi.Router) {
+			r.Mount("/", handlers[1])
 		})
 	}
 
