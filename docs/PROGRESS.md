@@ -28,7 +28,7 @@ A task is checked only after its verification command passes, lint passes, tests
 
 ## P2 — Identity
 
-- [ ] P2-T1 — Password hashing (Argon2id params 9.2), password policy, common-password list
+- [x] P2-T1 — Password hashing (Argon2id params 9.2), password policy, common-password list
 - [ ] P2-T2 — `POST /auth/register`, email outbox row, `email_sender` job, Mailpit receives mail
 - [ ] P2-T3 — `verify-email`, `resend-verification`
 - [ ] P2-T4 — `login`, JWT issue, sessions table, Redis session cache, refresh rotation + reuse detection, `logout`
