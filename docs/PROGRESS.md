@@ -7,7 +7,7 @@ A task is checked only after its verification command passes, lint passes, tests
 
 - [x] P0-T1 — Create repo layout (Section 4.1), pnpm workspace, Go module, `.gitignore`, `README.md`, empty `docs/*` files
 - [x] P0-T2 — `deploy/docker-compose.yml` with postgres, redis, minio (+ bucket init), mailpit
-- [ ] P0-T3 — `.env.example` with every variable in Section 4.4
+- [x] P0-T3 — `.env.example` with every variable in Section 4.4
 - [x] P0-T4 — `Makefile` with all targets in Section 4.2
 - [x] P0-T5 — Lint/format config: `golangci-lint`, ESLint, Prettier, `tsc --noEmit` strict
 - [x] P0-T6 — GitHub Actions `ci.yml`: lint, `go test ./...`, `pnpm test`, build all apps, `openapi-check`
