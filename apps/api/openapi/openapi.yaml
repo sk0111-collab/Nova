@@ -221,6 +221,86 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/auth/password/forgot:
+    post:
+      summary: Request a password-reset email
+      description: Always returns 202, including for unknown addresses.
+      operationId: passwordForgot
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        "202":
+          description: Request accepted
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /v1/auth/password/reset:
+    post:
+      summary: Reset a password from a single-use token
+      description: The token expires after one hour. All sessions are revoked.
+      operationId: passwordReset
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, new_password]
+              properties:
+                token:
+                  type: string
+                new_password:
+                  type: string
+      responses:
+        "204":
+          description: Password reset
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /v1/auth/password/change:
+    post:
+      summary: Change the caller's password
+      description: Revokes every session except the one making the change.
+      operationId: passwordChange
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password:
+                  type: string
+                new_password:
+                  type: string
+      responses:
+        "204":
+          description: Password changed
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /v1/users/me:
     get:
       summary: Get the caller's profile, settings, and counters

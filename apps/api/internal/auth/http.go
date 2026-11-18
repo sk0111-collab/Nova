@@ -27,9 +27,12 @@ func NewHandler(service *Service) http.Handler {
 	r.Post("/resend-verification", h.resendVerification)
 	r.Post("/login", h.login)
 	r.Post("/refresh", h.refresh)
+	r.Post("/password/forgot", h.passwordForgot)
+	r.Post("/password/reset", h.passwordReset)
 	r.Group(func(r chi.Router) {
 		r.Use(h.service.RequireAuth)
 		r.Post("/logout", h.logout)
+		r.Post("/password/change", h.passwordChange)
 	})
 	return r
 }
@@ -219,6 +222,79 @@ func (h *Handler) writeTokenPair(w http.ResponseWriter, r *http.Request, pair *T
 		pair.RefreshToken = ""
 	}
 	httpx.WriteJSON(w, http.StatusOK, pair)
+}
+
+func (h *Handler) passwordForgot(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req struct {
+		Email string `json:"email" validate:"required,email,max=254"`
+	}
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := h.service.ForgotPassword(r.Context(), req.Email); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, nil)
+}
+
+func (h *Handler) passwordReset(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req struct {
+		Token       string `json:"token" validate:"required"`
+		NewPassword string `json:"new_password" validate:"required"`
+	}
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := h.service.ResetPassword(r.Context(), req.Token, req.NewPassword); err != nil {
+		if errors.Is(err, ErrInvalidToken) {
+			httpx.WriteError(w, httpx.ValidationError("Invalid or expired token", nil))
+			return
+		}
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusNoContent, nil)
+}
+
+func (h *Handler) passwordChange(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req struct {
+		CurrentPassword string `json:"current_password" validate:"required"`
+		NewPassword     string `json:"new_password" validate:"required"`
+	}
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, httpx.UnauthorizedError("Authentication required"))
+		return
+	}
+	sessionID, _ := SessionIDFromContext(r.Context())
+	if err := h.service.ChangePassword(r.Context(), userID, sessionID, req.CurrentPassword, req.NewPassword); err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			httpx.WriteError(w, httpx.UnauthorizedError("Invalid current password"))
+			return
+		}
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusNoContent, nil)
 }
 
 func clientKind(r *http.Request) error {
