@@ -37,10 +37,11 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 	router.Use(middleware.CORS{AllowedOrigins: []string{cfg.WebOrigin, cfg.AdminOrigin}}.Handler)
 	router.Use(middleware.SecurityHeaders(cfg.IsProduction()))
 	router.Use(middleware.RateLimit{
-		Counter: limiter,
-		Limit:   300,
-		Window:  time.Minute,
-		Logger:  logger,
+		Counter:        limiter,
+		Limit:          300,
+		Window:         time.Minute,
+		Logger:         logger,
+		TrustedProxies: cfg.TrustedProxies,
 	}.Handler)
 
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {

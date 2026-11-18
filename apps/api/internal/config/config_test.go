@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/base64"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -149,5 +150,32 @@ func TestParseAllowsPlaceholdersInDevelopment(t *testing.T) {
 	env["NOVA_DATA_KEY"] = placeholderDataKey
 	if _, err := parseEnv(env); err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestParseTrustedProxies(t *testing.T) {
+	env := validEnv()
+	env["NOVA_TRUSTED_PROXIES"] = "10.0.0.0/8, ::1/128"
+	cfg, err := parseEnv(env)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("::1/128")}
+	if len(cfg.TrustedProxies) != len(want) {
+		t.Fatalf("trusted proxies = %#v", cfg.TrustedProxies)
+	}
+	for i := range want {
+		if cfg.TrustedProxies[i] != want[i] {
+			t.Fatalf("trusted proxy %d = %s, want %s", i, cfg.TrustedProxies[i], want[i])
+		}
+	}
+}
+
+func TestParseRejectsInvalidTrustedProxy(t *testing.T) {
+	env := validEnv()
+	env["NOVA_TRUSTED_PROXIES"] = "not-a-cidr"
+	_, err := parseEnv(env)
+	if err == nil || !strings.Contains(err.Error(), "NOVA_TRUSTED_PROXIES") {
+		t.Fatalf("error = %v", err)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -58,13 +60,16 @@ func (c RedisCounter) Increment(ctx context.Context, key string, window time.Dur
 }
 
 // RateLimit applies a per-IP fixed-window limit. When the counter store is
-// unavailable the request is allowed and the failure is logged so an outage of
-// the cache does not take down the API; /readyz reports the degraded state.
+// unavailable the default is to allow the request and log the failure so a
+// cache outage does not take down the API; set FailClosed for sensitive routes
+// such as /auth/*, which must reject requests when the limiter is unavailable.
 type RateLimit struct {
-	Counter Counter
-	Limit   int
-	Window  time.Duration
-	Logger  *slog.Logger
+	Counter        Counter
+	Limit          int
+	Window         time.Duration
+	Logger         *slog.Logger
+	FailClosed     bool
+	TrustedProxies []netip.Prefix
 }
 
 // Handler enforces the limit.
@@ -79,14 +84,25 @@ func (rl RateLimit) Handler(next http.Handler) http.Handler {
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := "ratelimit:ip:" + clientIP(r)
+		// Liveness and readiness probes must never consume rate-limit budget.
+		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		key := "ratelimit:ip:" + clientIP(r, rl.TrustedProxies)
 		count, ttl, err := rl.Counter.Increment(r.Context(), key, window)
 		if err != nil {
 			if rl.Logger != nil {
-				rl.Logger.Warn("rate limiter unavailable, allowing request",
+				rl.Logger.Warn("rate limiter unavailable",
 					"request_id", RequestIDFrom(r.Context()),
+					"fail_closed", rl.FailClosed,
 					"error", err,
 				)
+			}
+			if rl.FailClosed {
+				httpx.WriteError(w, httpx.RateLimitedError(60))
+				return
 			}
 			next.ServeHTTP(w, r)
 			return
@@ -109,13 +125,47 @@ func (rl RateLimit) Handler(next http.Handler) http.Handler {
 	})
 }
 
-func clientIP(r *http.Request) string {
+// clientIP returns the address used as the limiter key. Forwarding headers are
+// trusted only when the immediate peer is inside one of trustedProxies.
+func clientIP(r *http.Request, trustedProxies []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
-		return host
+	if err != nil {
+		host = r.RemoteAddr
 	}
-	if r.RemoteAddr == "" {
+	peer, peerErr := netip.ParseAddr(host)
+	if len(trustedProxies) > 0 && peerErr == nil {
+		for _, prefix := range trustedProxies {
+			if !prefix.Contains(peer) {
+				continue
+			}
+			if forwarded := firstForwardedAddress(r.Header.Get("X-Forwarded-For")); forwarded != "" {
+				return forwarded
+			}
+			if real := strings.TrimSpace(r.Header.Get("X-Real-IP")); real != "" {
+				if addr, err := netip.ParseAddr(real); err == nil {
+					return addr.String()
+				}
+			}
+			break
+		}
+	}
+	if host == "" {
 		return "unknown"
 	}
-	return r.RemoteAddr
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.String()
+	}
+	return host
+}
+
+func firstForwardedAddress(header string) string {
+	if header == "" {
+		return ""
+	}
+	first := strings.TrimSpace(strings.Split(header, ",")[0])
+	addr, err := netip.ParseAddr(first)
+	if err != nil {
+		return ""
+	}
+	return addr.String()
 }

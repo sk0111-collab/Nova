@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -68,6 +69,9 @@ type Config struct {
 	WebAuthnRPID   string
 	WebAuthnRPName string
 	CryptoEngine   string
+
+	// TrustedProxies are the CIDRs allowed to set client-IP forwarding headers.
+	TrustedProxies []netip.Prefix
 }
 
 // Load reads the process environment and validates it.
@@ -101,6 +105,12 @@ func Parse(getenv func(string) string) (*Config, error) {
 	}
 
 	var errs []error
+
+	trustedProxies, err := parseTrustedProxies(getenv("NOVA_TRUSTED_PROXIES"))
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.TrustedProxies = trustedProxies
 
 	for _, required := range []struct {
 		name  string
@@ -199,6 +209,25 @@ func Parse(getenv func(string) string) (*Config, error) {
 // IsProduction reports whether the process runs with the production profile.
 func (c *Config) IsProduction() bool {
 	return c.Env == EnvProduction
+}
+
+func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var prefixes []netip.Prefix
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(item)
+		if err != nil {
+			return nil, fmt.Errorf("NOVA_TRUSTED_PROXIES contains invalid CIDR %q: %w", item, err)
+		}
+		prefixes = append(prefixes, prefix)
+	}
+	return prefixes, nil
 }
 
 func rejectPlaceholders(env string, getenv func(string) string, errs *[]error) {
