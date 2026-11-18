@@ -31,6 +31,16 @@ const MinSecretBytes = 32
 // DataKeyBytes is the exact decoded length of the AES-256-GCM data key.
 const DataKeyBytes = 32
 
+// Development-only placeholder values shipped in .env.example. They must be
+// replaced before staging or production startup.
+const (
+	placeholderJWTSecret      = "ZGV2LW9ubHktand0LXNlY3JldC1yZXBsYWNlLW1lLTMyYnl0ZXM="
+	placeholderAdminJWTSecret = "ZGV2LW9ubHktYWRtaW4tand0LXNlY3JldC1yZXBsYWNlLW1lLTMyYnk="
+	placeholderDataKey        = "ZGV2LW9ubHktZGF0YS1rZXktZG8tbm90LXVzZSEhISE="
+	placeholderS3AccessKey    = "minioadmin"
+	placeholderS3SecretKey    = "minioadmin"
+)
+
 // S3 holds object-storage settings.
 type S3 struct {
 	Endpoint      string
@@ -178,6 +188,8 @@ func Parse(getenv func(string) string) (*Config, error) {
 		errs = append(errs, errors.New("NOVA_MAIL_FROM must contain an email address"))
 	}
 
+	rejectPlaceholders(cfg.Env, getenv, &errs)
+
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("invalid configuration:\n- %w", errors.Join(errs...))
 	}
@@ -187,6 +199,24 @@ func Parse(getenv func(string) string) (*Config, error) {
 // IsProduction reports whether the process runs with the production profile.
 func (c *Config) IsProduction() bool {
 	return c.Env == EnvProduction
+}
+
+func rejectPlaceholders(env string, getenv func(string) string, errs *[]error) {
+	if env != EnvStaging && env != EnvProduction {
+		return
+	}
+	for _, placeholder := range []struct{ name, value string }{
+		{"NOVA_JWT_SECRET", placeholderJWTSecret},
+		{"NOVA_ADMIN_JWT_SECRET", placeholderAdminJWTSecret},
+		{"NOVA_DATA_KEY", placeholderDataKey},
+		{"NOVA_S3_ACCESS_KEY", placeholderS3AccessKey},
+		{"NOVA_S3_SECRET_KEY", placeholderS3SecretKey},
+	} {
+		if strings.TrimSpace(getenv(placeholder.name)) == placeholder.value {
+			*errs = append(*errs, fmt.Errorf(
+				"%s is a development placeholder and must be replaced in %s", placeholder.name, env))
+		}
+	}
 }
 
 func decodeSecret(name, raw string, wantAtLeast int, errs *[]error) []byte {

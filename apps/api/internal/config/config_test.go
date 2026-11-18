@@ -110,3 +110,44 @@ func TestParseRejectsInvalidURL(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestParseRejectsPlaceholderSecretsOutsideDevelopment(t *testing.T) {
+	for _, envName := range []string{EnvStaging, EnvProduction} {
+		t.Run(envName, func(t *testing.T) {
+			env := validEnv()
+			env["NOVA_ENV"] = envName
+			env["NOVA_JWT_SECRET"] = placeholderJWTSecret
+			_, err := parseEnv(env)
+			if err == nil || !strings.Contains(err.Error(), "NOVA_JWT_SECRET is a development placeholder") {
+				t.Fatalf("error = %v", err)
+			}
+		})
+	}
+}
+
+func TestParseRejectsPlaceholderS3CredentialsOutsideDevelopment(t *testing.T) {
+	for _, key := range []string{"NOVA_S3_ACCESS_KEY", "NOVA_S3_SECRET_KEY"} {
+		t.Run(key, func(t *testing.T) {
+			env := validEnv()
+			env["NOVA_ENV"] = EnvStaging
+			env["NOVA_S3_ACCESS_KEY"] = "non-placeholder-access"
+			env["NOVA_S3_SECRET_KEY"] = "non-placeholder-secret"
+			env[key] = "minioadmin"
+			_, err := parseEnv(env)
+			if err == nil || !strings.Contains(err.Error(), key+" is a development placeholder") {
+				t.Fatalf("error = %v", err)
+			}
+		})
+	}
+}
+
+func TestParseAllowsPlaceholdersInDevelopment(t *testing.T) {
+	env := validEnv()
+	env["NOVA_ENV"] = EnvDevelopment
+	env["NOVA_JWT_SECRET"] = placeholderJWTSecret
+	env["NOVA_ADMIN_JWT_SECRET"] = placeholderAdminJWTSecret
+	env["NOVA_DATA_KEY"] = placeholderDataKey
+	if _, err := parseEnv(env); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
