@@ -16,7 +16,7 @@ A task is checked only after its verification command passes, lint passes, tests
 
 ## P1 — Backend core
 
-- [ ] P1-T1 — `internal/config`: parse + validate env (Section 4.4 startup rules)
+- [x] P1-T1 — `internal/config`: parse + validate env (Section 4.4 startup rules)
 - [ ] P1-T2 — `internal/db`: pgxpool, `WithTx` helper; migration runner wired to `make migrate-up/down`
 - [ ] P1-T3 — Create migrations 0001–0005 exactly as Section 6
 - [ ] P1-T4 — `internal/httpx`: JSON decode, error writer (Section 7.2), pagination helpers (7.3)

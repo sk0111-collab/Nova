@@ -1,0 +1,112 @@
+package config
+
+import (
+	"encoding/base64"
+	"strings"
+	"testing"
+)
+
+func validEnv() map[string]string {
+	return map[string]string{
+		"NOVA_ENV":               "development",
+		"NOVA_HTTP_ADDR":         ":8080",
+		"NOVA_PUBLIC_API_URL":    "http://localhost:8080",
+		"NOVA_WEB_ORIGIN":        "http://localhost:3000",
+		"NOVA_ADMIN_ORIGIN":      "http://localhost:3001",
+		"NOVA_DB_URL":            "postgres://nova:nova_dev@localhost:5432/nova?sslmode=disable",
+		"NOVA_REDIS_URL":         "redis://localhost:6379/0",
+		"NOVA_JWT_SECRET":        base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
+		"NOVA_ADMIN_JWT_SECRET":  base64.StdEncoding.EncodeToString([]byte("abcdef0123456789abcdef0123456789")),
+		"NOVA_DATA_KEY":          base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
+		"NOVA_S3_ENDPOINT":       "http://localhost:9000",
+		"NOVA_S3_ACCESS_KEY":     "minioadmin",
+		"NOVA_S3_SECRET_KEY":     "minioadmin",
+		"NOVA_S3_PRIVATE_BUCKET": "nova-private",
+		"NOVA_S3_PUBLIC_BUCKET":  "nova-public",
+		"NOVA_SMTP_ADDR":         "localhost:1025",
+		"NOVA_MAIL_FROM":         "Nova <no-reply@nova.local>",
+		"NOVA_WEBAUTHN_RP_ID":    "localhost",
+		"NOVA_WEBAUTHN_RP_NAME":  "Nova",
+		"NOVA_CRYPTO_ENGINE":     "dev-static-ecdh",
+	}
+}
+
+func parseEnv(env map[string]string) (*Config, error) {
+	return Parse(func(key string) string { return env[key] })
+}
+
+func TestParseValid(t *testing.T) {
+	cfg, err := parseEnv(validEnv())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Env != EnvDevelopment {
+		t.Fatalf("env = %q", cfg.Env)
+	}
+	if len(cfg.JWTSecret) != 32 {
+		t.Fatalf("jwt secret length = %d", len(cfg.JWTSecret))
+	}
+	if len(cfg.DataKey) != DataKeyBytes {
+		t.Fatalf("data key length = %d", len(cfg.DataKey))
+	}
+	if cfg.S3.PrivateBucket != "nova-private" {
+		t.Fatalf("private bucket = %q", cfg.S3.PrivateBucket)
+	}
+}
+
+func TestParseMissingRequired(t *testing.T) {
+	env := validEnv()
+	delete(env, "NOVA_REDIS_URL")
+	_, err := parseEnv(env)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "NOVA_REDIS_URL is required") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestParseRejectsShortSecrets(t *testing.T) {
+	env := validEnv()
+	env["NOVA_JWT_SECRET"] = base64.StdEncoding.EncodeToString([]byte("too-short"))
+	_, err := parseEnv(env)
+	if err == nil || !strings.Contains(err.Error(), "NOVA_JWT_SECRET must decode to at least 32 bytes") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestParseRejectsEqualSecrets(t *testing.T) {
+	env := validEnv()
+	env["NOVA_ADMIN_JWT_SECRET"] = env["NOVA_JWT_SECRET"]
+	_, err := parseEnv(env)
+	if err == nil || !strings.Contains(err.Error(), "must be different") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestParseRejectsWrongDataKeyLength(t *testing.T) {
+	env := validEnv()
+	env["NOVA_DATA_KEY"] = base64.StdEncoding.EncodeToString(make([]byte, 16))
+	_, err := parseEnv(env)
+	if err == nil || !strings.Contains(err.Error(), "NOVA_DATA_KEY") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestParseRejectsDevEngineInProduction(t *testing.T) {
+	env := validEnv()
+	env["NOVA_ENV"] = "production"
+	_, err := parseEnv(env)
+	if err == nil || !strings.Contains(err.Error(), "must not be \"dev-static-ecdh\" in production") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestParseRejectsInvalidURL(t *testing.T) {
+	env := validEnv()
+	env["NOVA_DB_URL"] = "not a url"
+	_, err := parseEnv(env)
+	if err == nil || !strings.Contains(err.Error(), "NOVA_DB_URL must be an absolute URL") {
+		t.Fatalf("error = %v", err)
+	}
+}
