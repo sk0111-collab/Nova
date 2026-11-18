@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/nova/nova/apps/api/internal/config"
+	"github.com/nova/nova/apps/api/internal/db"
+	"github.com/nova/nova/apps/api/internal/jobs"
 )
 
 // tickInterval is how often the runner checks the registered jobs.
@@ -43,13 +45,31 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	database, err := db.New(ctx, cfg.DBURL)
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+
 	// Jobs are registered here starting in P2 (email_sender) and P4 (outbox).
-	jobs := []job{}
-	lastRun := make(map[string]time.Time, len(jobs))
+	registered := []job{
+		{
+			name:  "email_sender",
+			every: 5 * time.Second,
+			run: func(ctx context.Context) error {
+				sent, err := jobs.SendPending(ctx, database, cfg)
+				if err == nil && sent > 0 {
+					logger.Info("email_sender delivered messages", "count", sent)
+				}
+				return err
+			},
+		},
+	}
+	lastRun := make(map[string]time.Time, len(registered))
 
 	ticker := time.NewTicker(tickInterval)
 	defer ticker.Stop()
-	logger.Info("worker started", "env", cfg.Env, "jobs", len(jobs), "tick", tickInterval.String())
+	logger.Info("worker started", "env", cfg.Env, "jobs", len(registered), "tick", tickInterval.String())
 
 	for {
 		select {
@@ -57,7 +77,7 @@ func run() error {
 			logger.Info("worker stopping")
 			return nil
 		case now := <-ticker.C:
-			for _, j := range jobs {
+			for _, j := range registered {
 				if previous, ok := lastRun[j.name]; ok && now.Sub(previous) < j.every {
 					continue
 				}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/nova/nova/apps/api/internal/auth"
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/db"
 	"github.com/nova/nova/apps/api/internal/middleware"
@@ -53,7 +54,8 @@ func run() error {
 	rdb := redis.NewClient(redisOptions)
 	defer func() { _ = rdb.Close() }()
 
-	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger)
+	identity := auth.NewService(database, rdb, cfg, logger)
+	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger, auth.NewHandler(identity))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,

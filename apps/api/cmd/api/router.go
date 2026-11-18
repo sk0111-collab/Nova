@@ -28,7 +28,7 @@ func (p redisPinger) Ping(ctx context.Context) error {
 	return p.client.Ping(ctx).Err()
 }
 
-func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger) http.Handler {
+func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, authHandler ...http.Handler) http.Handler {
 	router := chi.NewRouter()
 
 	router.Use(middleware.RequestID)
@@ -73,6 +73,12 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"status": "ok", "checks": checks})
 	})
+
+	if len(authHandler) > 0 && authHandler[0] != nil {
+		router.Route("/v1/auth", func(r chi.Router) {
+			r.Mount("/", authHandler[0])
+		})
+	}
 
 	return router
 }
