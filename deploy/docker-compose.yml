@@ -1,9 +1,9 @@
 # Local development services for Nova (Section 4.3).
 #
 # Image provenance: see docs/DECISIONS.md ADR-003. The official minio/minio and
-# quay.io/minio/minio images are no longer anonymously pullable, so the pinned
-# pgsty mirrors of the upstream MinIO release are used for the server and the
-# mc client that creates the buckets.
+# quay.io/minio/minio images are no longer anonymously pullable, so pinned tags
+# from the third-party pgsty registry are used for the server and the mc client
+# that creates the buckets. Their contents are not independently verified.
 #
 # Usage: make up / make down
 

@@ -38,6 +38,7 @@ anonymous, digest-addressable manifests for both the server and the client:
 - client (bucket init only): `pgsty/mc:RELEASE.2026-11-12T00-00-00Z`
 
 Both tags are pinned in `deploy/docker-compose.yml`, and ADR-001 is superseded.
-The images run the unmodified upstream MinIO binaries (verified: the server
-reports `RELEASE.2026-08-04T00-00-00Z`, commit `d88f46c`). This substitution is
+The pgsty registry is a third-party mirror; its contents have not been
+independently verified against upstream signed artifacts, so no claim is made
+about the images being unmodified upstream binaries. This substitution is
 development-only; production object storage is revisited in P13.
