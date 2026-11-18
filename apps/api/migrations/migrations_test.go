@@ -1,9 +1,12 @@
 package migrations
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
+
+var createTableRE = regexp.MustCompile(`(?m)^CREATE TABLE\s+([a-z_]+)`)
 
 func TestUpAndDownFilesArePaired(t *testing.T) {
 	entries, err := FS.ReadDir(".")
@@ -43,5 +46,33 @@ func TestUpAndDownFilesArePaired(t *testing.T) {
 
 	if ups != 5 || downs != 5 {
 		t.Fatalf("found %d up and %d down migrations, want 5 each", ups, downs)
+	}
+}
+
+func TestDownMigrationsDropEveryUpTable(t *testing.T) {
+	entries, err := FS.ReadDir(".")
+	if err != nil {
+		t.Fatalf("read embedded migrations: %v", err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".up.sql") {
+			continue
+		}
+		up, err := FS.ReadFile(entry.Name())
+		if err != nil {
+			t.Fatalf("read %s: %v", entry.Name(), err)
+		}
+		downName := strings.TrimSuffix(entry.Name(), ".up.sql") + ".down.sql"
+		down, err := FS.ReadFile(downName)
+		if err != nil {
+			t.Fatalf("read %s: %v", downName, err)
+		}
+		for _, match := range createTableRE.FindAllStringSubmatch(string(up), -1) {
+			table := match[1]
+			want := "DROP TABLE IF EXISTS " + table + ";"
+			if !strings.Contains(string(down), want) {
+				t.Errorf("%s does not drop %s created by %s", downName, table, entry.Name())
+			}
+		}
 	}
 }

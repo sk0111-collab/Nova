@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS outbox;
 DROP TABLE IF EXISTS attachments;
 DROP TABLE IF EXISTS message_receipts;
 DROP TABLE IF EXISTS message_envelopes;

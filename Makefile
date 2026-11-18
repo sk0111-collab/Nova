@@ -14,6 +14,10 @@ export NOVA_DB_URL
 GOFLAGS ?= -p=1
 export GOFLAGS
 
+# Test cleanup terminates containers explicitly; Ryuk has hung on some hosts.
+TESTCONTAINERS_RYUK_DISABLED ?= true
+export TESTCONTAINERS_RYUK_DISABLED
+
 GOPATH_DIR := $(subst \,/,$(shell go env GOPATH))
 GOLANGCI_LINT := $(firstword $(wildcard $(GOPATH_DIR)/bin/golangci-lint.exe $(GOPATH_DIR)/bin/golangci-lint))
 ifeq ($(GOLANGCI_LINT),)
@@ -25,7 +29,7 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down migrate-up migrate-down migrate-force seed seed-admin dev-api dev-worker dev-web dev-admin dev-mobile lint test e2e openapi-check tidy
+.PHONY: help up down migrate-up migrate-down migrate-force seed seed-admin dev-api dev-worker dev-web dev-admin dev-mobile lint test test-integration e2e openapi-check tidy
 
 help: ## List available targets
 	@echo "Nova targets:"
@@ -43,6 +47,7 @@ help: ## List available targets
 	@echo "  make dev-mobile     Run the mobile app"
 	@echo "  make lint           golangci-lint + ESLint + Prettier + tsc --noEmit"
 	@echo "  make test           Unit + integration tests"
+	@echo "  make test-integration  Docker-backed integration tests"
 	@echo "  make e2e            Playwright end-to-end tests"
 	@echo "  make openapi-check  Validate the OpenAPI contract"
 	@echo "  make tidy           go mod tidy + pnpm install"
@@ -91,6 +96,9 @@ lint: ## Lint Go and TypeScript, format check, typecheck
 test: ## Run all unit and integration tests
 	cd apps/api && go test ./...
 	pnpm test
+
+test-integration: ## Run Docker-backed Go integration tests
+	cd apps/api && go test -tags=integration ./... -count=1
 
 e2e: ## Run Playwright end-to-end tests (P5)
 	pnpm --filter nova-web e2e

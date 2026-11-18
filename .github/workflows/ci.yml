@@ -81,6 +81,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: make test
+      - run: make test-integration
 
   build:
     runs-on: ubuntu-latest
