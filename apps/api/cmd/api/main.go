@@ -70,13 +70,17 @@ func run() error {
 	}
 	defer realtimeServer.Stop()
 	messagingService := messaging.NewService(database, realtimeServer)
+	// Receipt changes are fanned out to the message sender's devices so their
+	// clients can advance sent/delivered/read ticks (Section 10.2).
+	messagingService.SetReceiptHook(realtimeServer)
 	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
 		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth),
 		devices.NewHandler(deviceService, identity.RequireAuth),
 		keys.NewHandler(keyService, identity.RequireAuth),
 		messaging.NewHandler(messagingService, identity.RequireAuth),
 		messaging.NewMessagesHandler(messagingService, identity.RequireAuth),
-		realtimeServer.NewHandler(identity.RequireAuth))
+		realtimeServer.NewHandler(identity.RequireAuth),
+		messaging.NewReceiptsHandler(messagingService, identity.RequireAuth))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,

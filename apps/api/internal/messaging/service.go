@@ -55,20 +55,30 @@ type conversationRow struct {
 	unread   int
 }
 
-// Service owns conversation and message operations.
+// Service owns conversation, message, and receipt operations.
 type Service struct {
 	DB        *db.DB
 	envelopes EnvelopeHook
+	receipts  ReceiptHook
 }
 
 // NewService constructs a messaging service. An optional envelope hook may be
 // supplied for immediate realtime delivery; outbox rows are always written.
+// A receipt hook can be installed with SetReceiptHook.
 func NewService(database *db.DB, envelopes ...EnvelopeHook) *Service {
 	hook := EnvelopeHook(NoopEnvelopeHook{})
 	if len(envelopes) > 0 && envelopes[0] != nil {
 		hook = envelopes[0]
 	}
-	return &Service{DB: database, envelopes: hook}
+	return &Service{DB: database, envelopes: hook, receipts: NoopReceiptHook{}}
+}
+
+// SetReceiptHook installs the hook notified when a receipt changes.
+func (s *Service) SetReceiptHook(hook ReceiptHook) {
+	if hook == nil {
+		hook = NoopReceiptHook{}
+	}
+	s.receipts = hook
 }
 
 // CreateDirect returns the existing direct conversation between the two users

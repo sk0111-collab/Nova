@@ -56,7 +56,7 @@ A task is checked only after its verification command passes, lint passes, tests
 - [x] P4-T2 — `POST /messages` full algorithm (Section 8.5) incl. `device_mismatch` and idempotency
 - [x] P4-T3 — WS: ticket endpoint, connect, hello, drain, ack, ping/pong, close codes (Section 10)
 - [x] P4-T4 — Redis pub/sub fan-out + `outbox_publisher`
-- [ ] P4-T5 — Receipts: delivered (on ack) and read (`/receipts/read`) + WS `receipt` frames; `/conversations/{id}/meta`
+- [x] P4-T5 — Receipts: delivered (on ack) and read (`/receipts/read`) + WS `receipt` frames; `/conversations/{id}/meta`
 - [ ] P4-T6 — `envelope_expiry`, `message_meta_purge` jobs
 - [ ] P4-T7 — `prekeys_low` event when device's one-time count < 20
 - [ ] P4-T8 — DB inspection test: after sending, no table contains plaintext

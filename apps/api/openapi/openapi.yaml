@@ -1053,6 +1053,43 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /v1/conversations/{id}/meta:
+    get:
+      summary: Message metadata for rebuilding sent/delivered/read ticks
+      description: |
+        Returns message ids, timestamps, sender ids and aggregate delivery
+        state for the last N messages in a conversation the caller belongs to.
+        Never includes message content (Section 8.5).
+      operationId: getConversationMeta
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Paginated message metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageMetaPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Conversation not found or caller is not a member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /v1/messages:
     post:
       summary: Send an end-to-end encrypted message
@@ -1095,6 +1132,37 @@ paths:
                 $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/RateLimited"
+
+  /v1/receipts/read:
+    post:
+      summary: Mark messages read up to a point in a conversation
+      description: |
+        Sets read_at for the caller's receipts on messages up to and including
+        up_to_message_id. If the caller disabled read_receipts, nothing is
+        stored and no notification is emitted. Otherwise emits a WS receipt
+        frame of kind read to the sender's devices (Section 8.5).
+      operationId: markMessagesRead
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkReadRequest"
+      responses:
+        "204":
+          description: Read receipt recorded (or suppressed by privacy settings)
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Conversation, message, or membership not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /v1/realtime/ticket:
     post:
@@ -1714,6 +1782,51 @@ components:
         created_at:
           type: string
           format: date-time
+
+    MarkReadRequest:
+      type: object
+      required: [conversation_id, up_to_message_id]
+      properties:
+        conversation_id:
+          type: string
+          format: uuid
+        up_to_message_id:
+          type: string
+          format: uuid
+
+    MessageMeta:
+      type: object
+      required: [id, sender_user_id, created_at, delivered_at, read_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sender_user_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        delivered_at:
+          type: string
+          format: date-time
+          nullable: true
+        read_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    MessageMetaPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageMeta"
+        next_cursor:
+          type: string
+          nullable: true
 
     RealtimeTicketRequest:
       type: object

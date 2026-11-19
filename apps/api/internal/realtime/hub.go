@@ -8,6 +8,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/nova/nova/apps/api/internal/db"
+	"github.com/nova/nova/apps/api/internal/messaging"
 )
 
 // Close codes from Section 10. Codes in the 4000 range are application-specific.
@@ -21,6 +22,12 @@ const (
 // sendBuffer is the per-socket frame buffer. Exceeding it closes with 4429
 // so the client reconnects and drains from the database (Section 10.4).
 const sendBuffer = 256
+
+// Server satisfies the messaging hooks for immediate realtime delivery.
+var (
+	_ messaging.EnvelopeHook = (*Server)(nil)
+	_ messaging.ReceiptHook  = (*Server)(nil)
+)
 
 // connection is one authenticated WebSocket bound to a single device.
 type connection struct {

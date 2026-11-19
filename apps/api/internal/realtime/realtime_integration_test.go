@@ -70,6 +70,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	}
 	t.Cleanup(server.Stop)
 	messagingService := messaging.NewService(database, server)
+	messagingService.SetReceiptHook(server)
 
 	router := chi.NewRouter()
 	router.Mount("/v1/auth", auth.NewHandler(identity))
@@ -77,6 +78,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	router.Mount("/v1/conversations", messaging.NewHandler(messagingService, identity.RequireAuth))
 	router.Mount("/v1/messages", messaging.NewMessagesHandler(messagingService, identity.RequireAuth))
 	router.Mount("/v1/realtime", server.NewHandler(identity.RequireAuth))
+	router.Mount("/v1/receipts", messaging.NewReceiptsHandler(messagingService, identity.RequireAuth))
 	httpServer := httptest.NewServer(router)
 	t.Cleanup(httpServer.Close)
 	return &testEnv{
@@ -337,6 +339,217 @@ func TestOutboxPublisherDeliversWhenImmediatePathDisabled(t *testing.T) {
 	}
 }
 
+// TestReadReceiptEmitsWSFrame proves the online read-receipt path: a connected
+// sender receives a Section 10.2 receipt frame of kind "read" when the
+// recipient marks messages read, and read_at is persisted.
+func TestReadReceiptEmitsWSFrame(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	emailA := "rr-a-" + suffix + "@example.test"
+	emailB := "rr-b-" + suffix + "@example.test"
+	userA := rtSeedUser(t, env.database, emailA, "rr_a_"+suffix)
+	userB := rtSeedUser(t, env.database, emailB, "rr_b_"+suffix)
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		_, _ = env.database.Pool.Exec(cleanupCtx, `
+			DELETE FROM conversations WHERE created_by = ANY($1::uuid[])`, []uuid.UUID{userA, userB})
+		_, _ = env.database.Pool.Exec(cleanupCtx, `DELETE FROM users WHERE id = ANY($1::uuid[])`, []uuid.UUID{userA, userB})
+	})
+
+	tokenA := rtLogin(t, env.router, emailA)
+	tokenB := rtLogin(t, env.router, emailB)
+	deviceA := rtRegisterDevice(t, env.router, tokenA, 5)
+	deviceB := rtRegisterDevice(t, env.router, tokenB, 6)
+	conversation := rtCreateDirect(t, env.router, tokenA, userB.String())
+
+	connA := rtDial(t, env, tokenA, deviceA)
+	defer connA.CloseNow()
+	rtExpectHello(t, ctx, connA, deviceA)
+
+	messageID := rtSend(t, env, tokenA, deviceA, conversation.ID, deviceB, "read-receipt-ciphertext")
+
+	rec := rtRequest(t, env.router, http.MethodPost, "/v1/receipts/read", tokenB, map[string]any{
+		"conversation_id": conversation.ID, "up_to_message_id": messageID,
+	})
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("mark read status = %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// The receipt frame is the barrier confirming the hook ran; the sender
+	// sees kind=read attributed to the reading user B.
+	receipt := rtReadFrame(t, ctx, connA)
+	if rtFrameType(receipt) != "receipt" || rtString(t, receipt, "kind") != "read" ||
+		rtString(t, receipt, "user_id") != userB.String() || rtString(t, receipt, "message_id") != messageID {
+		t.Fatalf("read receipt frame = %#v", receipt)
+	}
+
+	var read bool
+	if err := env.database.Pool.QueryRow(ctx, `
+		SELECT read_at IS NOT NULL FROM message_receipts
+		WHERE message_id = $1 AND recipient_user_id = $2`, messageID, userB).Scan(&read); err != nil {
+		t.Fatalf("load read receipt: %v", err)
+	}
+	if !read {
+		t.Fatal("read_at not set after mark read")
+	}
+}
+
+// TestReadReceiptDisabledStoresAndEmitsNothing proves the privacy rule from
+// Section 8.5: with read_receipts disabled the endpoint still returns 204 but
+// stores nothing and emits no WS frame to the sender.
+func TestReadReceiptDisabledStoresAndEmitsNothing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	emailA := "rd-a-" + suffix + "@example.test"
+	emailB := "rd-b-" + suffix + "@example.test"
+	userA := rtSeedUser(t, env.database, emailA, "rd_a_"+suffix)
+	userB := rtSeedUser(t, env.database, emailB, "rd_b_"+suffix)
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		_, _ = env.database.Pool.Exec(cleanupCtx, `
+			DELETE FROM conversations WHERE created_by = ANY($1::uuid[])`, []uuid.UUID{userA, userB})
+		_, _ = env.database.Pool.Exec(cleanupCtx, `DELETE FROM users WHERE id = ANY($1::uuid[])`, []uuid.UUID{userA, userB})
+	})
+
+	if _, err := env.database.Pool.Exec(ctx, `
+		UPDATE user_profiles SET settings = jsonb_set(settings, '{read_receipts}', 'false')
+		WHERE user_id = $1`, userB); err != nil {
+		t.Fatalf("disable read receipts: %v", err)
+	}
+
+	tokenA := rtLogin(t, env.router, emailA)
+	tokenB := rtLogin(t, env.router, emailB)
+	deviceA := rtRegisterDevice(t, env.router, tokenA, 7)
+	deviceB := rtRegisterDevice(t, env.router, tokenB, 8)
+	conversation := rtCreateDirect(t, env.router, tokenA, userB.String())
+
+	connA := rtDial(t, env, tokenA, deviceA)
+	defer connA.CloseNow()
+	rtExpectHello(t, ctx, connA, deviceA)
+
+	messageID := rtSend(t, env, tokenA, deviceA, conversation.ID, deviceB, "no-read-receipt-ciphertext")
+
+	rec := rtRequest(t, env.router, http.MethodPost, "/v1/receipts/read", tokenB, map[string]any{
+		"conversation_id": conversation.ID, "up_to_message_id": messageID,
+	})
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("mark read status = %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	var read bool
+	if err := env.database.Pool.QueryRow(ctx, `
+		SELECT read_at IS NOT NULL FROM message_receipts
+		WHERE message_id = $1 AND recipient_user_id = $2`, messageID, userB).Scan(&read); err != nil {
+		t.Fatalf("load read receipt: %v", err)
+	}
+	if read {
+		t.Fatal("read_at set despite read_receipts=false")
+	}
+
+	// A dedicated reader with a long-lived context keeps the socket alive;
+	// coder/websocket closes a connection when a Read context expires.
+	frameCh := make(chan map[string]json.RawMessage, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		var f map[string]json.RawMessage
+		if err := wsjson.Read(ctx, connA, &f); err != nil {
+			errCh <- err
+			return
+		}
+		frameCh <- f
+	}()
+	select {
+	case f := <-frameCh:
+		t.Fatalf("unexpected frame despite read_receipts=false: %#v", f)
+	case err := <-errCh:
+		t.Fatalf("socket read failed: %v", err)
+	case <-time.After(400 * time.Millisecond):
+	}
+}
+
+// TestConversationMetaReturnsMetadataOnly proves Section 8.5's meta endpoint:
+// it returns ids, timestamps, senders and delivery state for recent messages
+// without any message content, and is cursor-paginated.
+func TestConversationMetaReturnsMetadataOnly(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	emailA := "meta-a-" + suffix + "@example.test"
+	emailB := "meta-b-" + suffix + "@example.test"
+	userA := rtSeedUser(t, env.database, emailA, "meta_a_"+suffix)
+	userB := rtSeedUser(t, env.database, emailB, "meta_b_"+suffix)
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		_, _ = env.database.Pool.Exec(cleanupCtx, `
+			DELETE FROM conversations WHERE created_by = ANY($1::uuid[])`, []uuid.UUID{userA, userB})
+		_, _ = env.database.Pool.Exec(cleanupCtx, `DELETE FROM users WHERE id = ANY($1::uuid[])`, []uuid.UUID{userA, userB})
+	})
+
+	tokenA := rtLogin(t, env.router, emailA)
+	tokenB := rtLogin(t, env.router, emailB)
+	deviceA := rtRegisterDevice(t, env.router, tokenA, 9)
+	deviceB := rtRegisterDevice(t, env.router, tokenB, 10)
+	conversation := rtCreateDirect(t, env.router, tokenA, userB.String())
+
+	messageID := rtSend(t, env, tokenA, deviceA, conversation.ID, deviceB, "meta-ciphertext")
+	// Simulate delivery state for the meta query without needing a live
+	// recipient socket: the endpoint aggregates receipt timestamps only.
+	if _, err := env.database.Pool.Exec(ctx, `
+		UPDATE message_receipts SET delivered_at = now(), read_at = now()
+		WHERE message_id = $1 AND recipient_user_id = $2`, messageID, userB); err != nil {
+		t.Fatalf("set receipt timestamps: %v", err)
+	}
+
+	rec := rtRequest(t, env.router, http.MethodGet,
+		"/v1/conversations/"+conversation.ID+"/meta?limit=1", tokenA, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("meta status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var page struct {
+		Items      []map[string]any `json:"items"`
+		NextCursor *string          `json:"next_cursor"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatalf("decode meta: %v", err)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("meta items = %d (%s)", len(page.Items), rec.Body.String())
+	}
+	item := page.Items[0]
+	if item["id"] != messageID || item["sender_user_id"] != userA.String() {
+		t.Fatalf("meta item identity = %#v", item)
+	}
+	for _, key := range []string{"created_at", "delivered_at", "read_at"} {
+		if _, ok := item[key]; !ok {
+			t.Fatalf("meta item missing %q: %#v", key, item)
+		}
+	}
+	// Metadata must never carry ciphertext or other message content.
+	for key := range item {
+		if strings.Contains(strings.ToLower(key), "content") || strings.Contains(strings.ToLower(key), "cipher") {
+			t.Fatalf("meta item leaked content field %q: %#v", key, item)
+		}
+	}
+	body := strings.ToLower(rec.Body.String())
+	if strings.Contains(body, "meta-ciphertext") || strings.Contains(body, "ciphertext") {
+		t.Fatalf("meta response leaked ciphertext: %s", rec.Body.String())
+	}
+}
+
 // ---- helpers ----
 
 func rtDial(t *testing.T, env *testEnv, token, deviceID string) *websocket.Conn {
@@ -454,6 +667,26 @@ func rtRegisterDevice(t *testing.T, router http.Handler, token string, seed int)
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
 	return body.DeviceID
+}
+
+func rtSend(t *testing.T, env *testEnv, token, senderDevice, conversationID, recipientDevice, ciphertext string) string {
+	t.Helper()
+	encoded := base64.StdEncoding.EncodeToString([]byte(ciphertext))
+	rec := rtRequest(t, env.router, http.MethodPost, "/v1/messages", token, map[string]any{
+		"conversation_id": conversationID, "sender_device_id": senderDevice,
+		"client_message_id": uuid.NewString(),
+		"envelopes": []map[string]any{{
+			"recipient_device_id": recipientDevice, "envelope_type": 1, "ciphertext": encoded,
+		}},
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("send status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		MessageID string `json:"message_id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	return body.MessageID
 }
 
 func rtCreateDirect(t *testing.T, router http.Handler, token, targetID string) struct{ ID string } {

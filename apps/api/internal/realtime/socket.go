@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync/atomic"
@@ -291,6 +292,34 @@ func (s *Server) handleAck(ctx context.Context, c *connection, envelopeIDs []str
 		}
 	}
 	return nil
+}
+
+// ReceiptChanged implements messaging.ReceiptHook. It publishes the Section
+// 10.2 receipt frame to every device of the message's sender so their clients
+// can advance sent/delivered/read ticks. The frame is routed through Redis so
+// it reaches the sender's devices on any API node.
+func (s *Server) ReceiptChanged(ctx context.Context, event messaging.ReceiptEvent) error {
+	messageID, err := uuid.Parse(event.MessageID)
+	if err != nil {
+		return err
+	}
+	var senderID uuid.UUID
+	if err := s.DB.Pool.QueryRow(ctx,
+		`SELECT sender_user_id FROM messages WHERE id = $1`, messageID).Scan(&senderID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	receipt := frame(receiptFrame{
+		Type:           frameReceipt,
+		MessageID:      event.MessageID,
+		ConversationID: event.ConversationID,
+		UserID:         event.UserID,
+		Kind:           event.Kind,
+		At:             event.At,
+	})
+	return PublishFrameToDevices(ctx, s.DB, s.Redis, senderID.String(), "", receipt)
 }
 
 const presencePrefix = "presence:"

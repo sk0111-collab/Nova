@@ -29,6 +29,7 @@ func NewHandler(service *Service, requireAuth func(http.Handler) http.Handler) h
 		r.Post("/", h.createDirect)
 		r.Get("/", h.list)
 		r.Get("/{id}", h.get)
+		r.Get("/{id}/meta", h.meta)
 	})
 	return r
 }
@@ -41,6 +42,17 @@ func NewMessagesHandler(service *Service, requireAuth func(http.Handler) http.Ha
 	r.Group(func(r chi.Router) {
 		r.Use(requireAuth)
 		r.Post("/", h.send)
+	})
+	return r
+}
+
+// NewReceiptsHandler builds the /receipts router (Section 8.5).
+func NewReceiptsHandler(service *Service, requireAuth func(http.Handler) http.Handler) http.Handler {
+	h := &Handler{service: service}
+	r := chi.NewRouter()
+	r.Group(func(r chi.Router) {
+		r.Use(requireAuth)
+		r.Post("/read", h.markRead)
 	})
 	return r
 }
@@ -61,6 +73,11 @@ type sendBody struct {
 	SenderDeviceID  string         `json:"sender_device_id" validate:"required"`
 	ClientMessageID string         `json:"client_message_id" validate:"required"`
 	Envelopes       []envelopeBody `json:"envelopes" validate:"required,min=1,dive"`
+}
+
+type markReadBody struct {
+	ConversationID string `json:"conversation_id" validate:"required"`
+	UpToMessageID  string `json:"up_to_message_id" validate:"required"`
 }
 
 func (h *Handler) send(w http.ResponseWriter, r *http.Request) {
@@ -151,6 +168,35 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, conversation)
+}
+
+func (h *Handler) markRead(w http.ResponseWriter, r *http.Request) {
+	var req markReadBody
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, _ := auth.UserIDFromContext(r.Context())
+	if err := h.service.MarkRead(r.Context(), userID, req.ConversationID, req.UpToMessageID); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) meta(w http.ResponseWriter, r *http.Request) {
+	page, err := httpx.ParsePage(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, _ := auth.UserIDFromContext(r.Context())
+	items, next, err := h.service.ConversationMeta(r.Context(), userID, chi.URLParam(r, "id"), page)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, httpx.Page{Items: items, NextCursor: next})
 }
 
 func writeServiceError(w http.ResponseWriter, err error) {
