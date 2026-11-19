@@ -5,19 +5,23 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/db"
 	"github.com/nova/nova/apps/api/internal/jobs"
 )
 
-// tickInterval is how often the runner checks the registered jobs.
-const tickInterval = 30 * time.Second
+// tickInterval is the finest job cadence: the outbox publisher polls every
+// 500 ms (Section 10.4). Slower jobs are gated by their own `every` values.
+const tickInterval = 500 * time.Millisecond
 
 // job is one periodic unit of work. run must be safe to re-execute.
 type job struct {
@@ -51,8 +55,26 @@ func run() error {
 	}
 	defer database.Close()
 
+	redisOptions, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		return fmt.Errorf("parse NOVA_REDIS_URL: %w", err)
+	}
+	rdb := redis.NewClient(redisOptions)
+	defer func() { _ = rdb.Close() }()
+
 	// Jobs are registered here starting in P2 (email_sender) and P4 (outbox).
 	registered := []job{
+		{
+			name:  "outbox_publisher",
+			every: 500 * time.Millisecond,
+			run: func(ctx context.Context) error {
+				published, err := jobs.PublishOutbox(ctx, database, rdb)
+				if err == nil && published > 0 {
+					logger.Info("outbox_publisher republished events", "count", published)
+				}
+				return err
+			},
+		},
 		{
 			name:  "email_sender",
 			every: 5 * time.Second,

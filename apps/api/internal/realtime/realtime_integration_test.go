@@ -25,16 +25,19 @@ import (
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/db"
 	"github.com/nova/nova/apps/api/internal/devices"
+	"github.com/nova/nova/apps/api/internal/jobs"
 	"github.com/nova/nova/apps/api/internal/messaging"
 	"github.com/nova/nova/apps/api/internal/realtime"
 )
 
 type testEnv struct {
-	router   http.Handler
-	server   *realtime.Server
-	database *db.DB
-	cfg      *config.Config
-	wsURL    string
+	router           http.Handler
+	server           *realtime.Server
+	database         *db.DB
+	rdb              *redis.Client
+	messagingService *messaging.Service
+	cfg              *config.Config
+	wsURL            string
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -60,6 +63,12 @@ func newTestEnv(t *testing.T) *testEnv {
 	identity := auth.NewService(database, rdb, cfg, logger)
 	deviceService := devices.NewService(database, devices.NoopHook{}, identity)
 	server := realtime.NewServer(database, rdb, logger, nil)
+	// Subscribe this node to dev:* so Redis fan-out reaches locally held
+	// sockets, matching the production API process (Section 10.4).
+	if err := server.Start(context.Background()); err != nil {
+		t.Fatalf("start realtime pub/sub: %v", err)
+	}
+	t.Cleanup(server.Stop)
 	messagingService := messaging.NewService(database, server)
 
 	router := chi.NewRouter()
@@ -71,7 +80,8 @@ func newTestEnv(t *testing.T) *testEnv {
 	httpServer := httptest.NewServer(router)
 	t.Cleanup(httpServer.Close)
 	return &testEnv{
-		router: router, server: server, database: database, cfg: cfg,
+		router: router, server: server, database: database, rdb: rdb,
+		messagingService: messagingService, cfg: cfg,
 		wsURL: "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/v1/realtime",
 	}
 }
@@ -218,6 +228,112 @@ func TestRealtimeInvalidTicketCloses4401(t *testing.T) {
 	_, _, readErr := conn.Read(readCtx)
 	if code := websocket.CloseStatus(readErr); code != 4401 {
 		t.Fatalf("invalid ticket close code = %d (err %v)", code, readErr)
+	}
+}
+
+// TestOutboxPublisherDeliversWhenImmediatePathDisabled proves the guaranteed
+// delivery path from Section 10.4: with the API's immediate publish hook
+// disabled (a simulated crash after commit), a connected device still receives
+// the envelope once the worker republishes the stored outbox row.
+func TestOutboxPublisherDeliversWhenImmediatePathDisabled(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	emailA := "ob-a-" + suffix + "@example.test"
+	emailB := "ob-b-" + suffix + "@example.test"
+	userA := rtSeedUser(t, env.database, emailA, "ob_a_"+suffix)
+	userB := rtSeedUser(t, env.database, emailB, "ob_b_"+suffix)
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		_, _ = env.database.Pool.Exec(cleanupCtx, `
+			DELETE FROM conversations WHERE created_by = ANY($1::uuid[])`, []uuid.UUID{userA, userB})
+		_, _ = env.database.Pool.Exec(cleanupCtx, `DELETE FROM users WHERE id = ANY($1::uuid[])`, []uuid.UUID{userA, userB})
+	})
+
+	tokenA := rtLogin(t, env.router, emailA)
+	tokenB := rtLogin(t, env.router, emailB)
+	deviceA := rtRegisterDevice(t, env.router, tokenA, 3)
+	deviceB := rtRegisterDevice(t, env.router, tokenB, 4)
+	conversation := rtCreateDirect(t, env.router, tokenA, userB.String())
+
+	// B holds a live socket, but the immediate publish path is replaced with a
+	// no-op hook to simulate a crash between commit and immediate delivery.
+	connB := rtDial(t, env, tokenB, deviceB)
+	defer connB.CloseNow()
+	rtExpectHello(t, ctx, connB, deviceB)
+	env.messagingService.SetEnvelopeHook(messaging.NoopEnvelopeHook{})
+
+	ciphertext := base64.StdEncoding.EncodeToString([]byte("outbox-ciphertext"))
+	send := rtRequest(t, env.router, http.MethodPost, "/v1/messages", tokenA, map[string]any{
+		"conversation_id": conversation.ID, "sender_device_id": deviceA,
+		"client_message_id": uuid.NewString(),
+		"envelopes": []map[string]any{{
+			"recipient_device_id": deviceB, "envelope_type": 1, "ciphertext": ciphertext,
+		}},
+	})
+	if send.Code != http.StatusCreated {
+		t.Fatalf("send status = %d (%s)", send.Code, send.Body.String())
+	}
+
+	// A dedicated reader with a long-lived context keeps the socket alive;
+	// coder/websocket closes a connection when a Read context expires, so a
+	// plain timed read cannot be used for this negative assertion.
+	frameCh := make(chan map[string]json.RawMessage, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		var f map[string]json.RawMessage
+		if err := wsjson.Read(ctx, connB, &f); err != nil {
+			errCh <- err
+			return
+		}
+		frameCh <- f
+	}()
+
+	select {
+	case f := <-frameCh:
+		t.Fatalf("received a frame before the outbox publisher ran: %#v", f)
+	case err := <-errCh:
+		t.Fatalf("socket read failed before the outbox publisher ran: %v", err)
+	case <-time.After(400 * time.Millisecond):
+		// Expected: the immediate path was disabled, so nothing arrives yet.
+	}
+
+	// The worker's 500 ms job republishes the stored event to Redis, which
+	// this node routes to B's local socket.
+	published, err := jobs.PublishOutbox(ctx, env.database, env.rdb)
+	if err != nil {
+		t.Fatalf("publish outbox: %v", err)
+	}
+	if published == 0 {
+		t.Fatal("outbox publisher published 0 rows")
+	}
+
+	var envelope map[string]json.RawMessage
+	select {
+	case envelope = <-frameCh:
+	case err := <-errCh:
+		t.Fatalf("socket read after publish: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for outbox-delivered envelope")
+	}
+	if rtFrameType(envelope) != "envelope" || rtString(t, envelope, "ciphertext") != ciphertext {
+		t.Fatalf("outbox-delivered frame = %#v", envelope)
+	}
+
+	// The row is marked published so the next tick does not republish it.
+	var unpublished int
+	if err := env.database.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM outbox
+		WHERE topic = 'envelope.created' AND published_at IS NULL
+		  AND payload::jsonb->>'envelope_id' = $1`, rtString(t, envelope, "envelope_id")).Scan(&unpublished); err != nil {
+		t.Fatalf("count unpublished outbox rows: %v", err)
+	}
+	if unpublished != 0 {
+		t.Fatalf("envelope outbox row not marked published: %d", unpublished)
 	}
 }
 

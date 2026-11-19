@@ -65,6 +65,10 @@ func run() error {
 	deviceService := devices.NewService(database, deviceEvents, identity)
 	keyService := keys.NewService(database)
 	realtimeServer := realtime.NewServer(database, rdb, logger, []string{cfg.WebOrigin, cfg.AdminOrigin})
+	if err := realtimeServer.Start(ctx); err != nil {
+		return fmt.Errorf("start realtime pub/sub: %w", err)
+	}
+	defer realtimeServer.Stop()
 	messagingService := messaging.NewService(database, realtimeServer)
 	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
 		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth),

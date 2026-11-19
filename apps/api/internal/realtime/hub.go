@@ -66,6 +66,10 @@ type Server struct {
 	Logger  *slog.Logger
 	Origins []string
 
+	// pubsub is this node's subscription to dev:* channels. It is installed by
+	// Start and released by Stop (Section 10.4 cross-node fan-out).
+	pubsub *redis.PubSub
+
 	mu    sync.RWMutex
 	conns map[string]*connection
 }
@@ -97,43 +101,14 @@ func (s *Server) unregister(c *connection) {
 	}
 }
 
-// deliver sends a frame to the local socket of a device, if one exists.
-// Cross-node fan-out is added by the outbox publisher in P4-T4.
-func (s *Server) deliver(deviceID string, f marshaledFrame) bool {
+// deliver sends a frame to the local socket of a device, if one exists. It is
+// the final hop for Redis pub/sub messages routed by this node (Section 10.4).
+func (s *Server) deliver(deviceID string, f marshaledFrame) {
 	s.mu.RLock()
 	c := s.conns[deviceID]
 	s.mu.RUnlock()
 	if c == nil {
-		return false
+		return
 	}
 	c.enqueue(f)
-	return true
-}
-
-// deliverToUser sends a frame to every local socket of a user.
-func (s *Server) deliverToUser(userID string, f marshaledFrame) {
-	s.mu.RLock()
-	targets := make([]*connection, 0)
-	for _, c := range s.conns {
-		if c.userID == userID {
-			targets = append(targets, c)
-		}
-	}
-	s.mu.RUnlock()
-	for _, c := range targets {
-		c.enqueue(f)
-	}
-}
-
-// localDevices returns the device IDs of all local sockets of a user.
-func (s *Server) localDevices(userID string) []string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	ids := make([]string, 0)
-	for deviceID, c := range s.conns {
-		if c.userID == userID {
-			ids = append(ids, deviceID)
-		}
-	}
-	return ids
 }

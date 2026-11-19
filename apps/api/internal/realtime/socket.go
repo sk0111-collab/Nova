@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"sync/atomic"
@@ -65,7 +64,7 @@ func (s *Server) serveConnection(r *http.Request, ws *websocket.Conn, claims *ti
 	defer s.unregister(c)
 
 	writerDone := make(chan struct{})
-	go s.writeLoop(c, writerDone)
+	go s.writeLoop(ctx, c, writerDone)
 
 	lastFrame := &atomic.Int64{}
 	lastFrame.Store(time.Now().UnixNano())
@@ -117,15 +116,15 @@ func (s *Server) serveConnection(r *http.Request, ws *websocket.Conn, claims *ti
 	<-heartbeatDone
 }
 
-func (s *Server) writeLoop(c *connection, done chan<- struct{}) {
+func (s *Server) writeLoop(ctx context.Context, c *connection, done chan<- struct{}) {
 	defer close(done)
 	for {
 		select {
 		case <-c.done:
 			return
 		case payload := <-c.send:
-			ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
-			err := c.ws.Write(ctx, websocket.MessageText, payload)
+			writeCtx, cancel := context.WithTimeout(ctx, writeTimeout)
+			err := c.ws.Write(writeCtx, websocket.MessageText, payload)
 			cancel()
 			if err != nil {
 				c.close(websocket.StatusInternalError, "write failed")
@@ -205,29 +204,12 @@ func scanEnvelope(row envelopeScanner) (envelopeFrame, error) {
 	}, nil
 }
 
-// EnvelopeCreated implements immediate delivery: when a message is stored, any
-// locally connected recipient device receives the new envelope at once. The
-// outbox row written by messaging.Send is the guaranteed fallback (P4-T4).
+// EnvelopeCreated implements the immediate realtime path: it publishes an
+// envelope.created trigger to the recipient's Redis channel, which reaches
+// every API node holding a socket for that device (Section 10.4). The outbox
+// row written by messaging.Send is the guaranteed fallback if this path fails.
 func (s *Server) EnvelopeCreated(ctx context.Context, event messaging.EnvelopeEvent) error {
-	envelopeID, err := uuid.Parse(event.EnvelopeID)
-	if err != nil {
-		return err
-	}
-	row := s.DB.Pool.QueryRow(ctx, `
-		SELECT e.id, e.message_id, e.conversation_id, m.sender_user_id,
-		       m.sender_device_id, e.envelope_type, e.ciphertext, e.created_at
-		FROM message_envelopes e
-		JOIN messages m ON m.id = e.message_id
-		WHERE e.id = $1`, envelopeID)
-	frameValue, err := scanEnvelope(row)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		return err
-	}
-	s.deliver(event.RecipientDeviceID, frame(frameValue))
-	return nil
+	return s.PublishEnvelope(ctx, event.EnvelopeID, event.RecipientDeviceID)
 }
 
 // ackOutcome is one receipt produced by an ack.
@@ -304,7 +286,9 @@ func (s *Server) handleAck(ctx context.Context, c *connection, envelopeIDs []str
 			ConversationID: outcome.conversationID.String(), UserID: c.userID,
 			Kind: "delivered", At: time.Now().UTC().Format(time.RFC3339Nano),
 		})
-		s.deliverToUser(senderID.String(), receipt)
+		if err := PublishFrameToDevices(ctx, s.DB, s.Redis, senderID.String(), "", receipt); err != nil && s.Logger != nil {
+			s.Logger.Error("publish receipt failed", "message_id", outcome.messageID, "error", err)
+		}
 	}
 	return nil
 }
