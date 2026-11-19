@@ -310,3 +310,8 @@ func parseSessionID(raw string) (uuid.UUID, bool) {
 	id, err := uuid.Parse(raw)
 	return id, err == nil
 }
+
+func parseUserID(raw string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(raw)
+	return id, err == nil
+}

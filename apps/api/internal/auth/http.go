@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -30,6 +31,8 @@ func NewHandler(service *Service) http.Handler {
 	r.Post("/password/forgot", h.passwordForgot)
 	r.Post("/password/reset", h.passwordReset)
 	r.Post("/mfa/verify", h.mfaVerify)
+	r.Post("/passkeys/login/begin", h.passkeyLoginBegin)
+	r.Post("/passkeys/login/finish", h.passkeyLoginFinish)
 	r.Group(func(r chi.Router) {
 		r.Use(h.service.RequireAuth)
 		r.Post("/logout", h.logout)
@@ -37,6 +40,8 @@ func NewHandler(service *Service) http.Handler {
 		r.Post("/mfa/totp/setup", h.mfaTOTPSetup)
 		r.Post("/mfa/totp/confirm", h.mfaTOTPConfirm)
 		r.Post("/mfa/totp/disable", h.mfaTOTPDisable)
+		r.Post("/passkeys/register/begin", h.passkeyRegisterBegin)
+		r.Post("/passkeys/register/finish", h.passkeyRegisterFinish)
 	})
 	return r
 }
@@ -398,6 +403,141 @@ func writeMFAError(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, httpx.ValidationError("Invalid MFA code", nil))
 	case errors.Is(err, ErrInvalidCredentials):
 		httpx.WriteError(w, httpx.UnauthorizedError("Invalid password"))
+	default:
+		httpx.WriteError(w, err)
+	}
+}
+
+func (h *Handler) passkeyRegisterBegin(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, httpx.UnauthorizedError("Authentication required"))
+		return
+	}
+	sessionID, _ := SessionIDFromContext(r.Context())
+	options, err := h.service.PasskeyRegisterBegin(r.Context(), userID, sessionID)
+	if err != nil {
+		writePasskeyError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, options)
+}
+
+func (h *Handler) passkeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, httpx.UnauthorizedError("Authentication required"))
+		return
+	}
+	sessionID, _ := SessionIDFromContext(r.Context())
+	body, fields, err := splitCeremonyBody(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	id, err := h.service.PasskeyRegisterFinish(r.Context(), userID, sessionID, fields.name, body)
+	if err != nil {
+		writePasskeyError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]string{"id": id.String()})
+}
+
+func (h *Handler) passkeyLoginBegin(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req struct {
+		Identifier string `json:"identifier"`
+	}
+	// An empty body is valid for a discoverable passkey login.
+	if err := httpx.DecodeJSONOptional(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	options, ref, err := h.service.PasskeyLoginBegin(r.Context(), req.Identifier,
+		clientKindValue(r), r.UserAgent(), requestClientIP(r))
+	if err != nil {
+		writePasskeyError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"options":     options,
+		"session_ref": ref,
+	})
+}
+
+func (h *Handler) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var req struct {
+		SessionRef string          `json:"session_ref" validate:"required"`
+		Assertion  json.RawMessage `json:"assertion" validate:"required"`
+	}
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	result, err := h.service.PasskeyLoginFinish(r.Context(), req.SessionRef, req.Assertion,
+		clientKindValue(r), r.UserAgent(), requestClientIP(r))
+	if err != nil {
+		writePasskeyError(w, err)
+		return
+	}
+	h.writeTokenPair(w, r, result.Tokens)
+}
+
+type ceremonyFields struct {
+	name string
+}
+
+func splitCeremonyBody(r *http.Request) ([]byte, ceremonyFields, error) {
+	raw, err := readCeremonyBody(r.Body)
+	if err != nil {
+		return nil, ceremonyFields{}, httpx.ValidationError("Invalid passkey response", nil)
+	}
+	if len(raw) > httpx.DefaultMaxBodyBytes {
+		return nil, ceremonyFields{}, httpx.ValidationError("Invalid passkey response", nil)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, ceremonyFields{}, httpx.ValidationError("Invalid passkey response", nil)
+	}
+	result := ceremonyFields{}
+	if value, ok := fields["name"]; ok {
+		if len(value) > 0 && string(value) != "null" {
+			if err := json.Unmarshal(value, &result.name); err != nil {
+				return nil, ceremonyFields{}, httpx.ValidationError("Invalid passkey name", nil)
+			}
+		}
+		delete(fields, "name")
+	}
+	body, err := json.Marshal(fields)
+	if err != nil {
+		return nil, ceremonyFields{}, httpx.ValidationError("Invalid passkey response", nil)
+	}
+	return body, result, nil
+}
+
+func writePasskeyError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrPasskeyUnavailable):
+		httpx.WriteError(w, httpx.NewError(http.StatusServiceUnavailable, "internal", "Passkeys are unavailable", nil))
+	case errors.Is(err, ErrPasskeySession), errors.Is(err, ErrInvalidToken):
+		httpx.WriteError(w, httpx.UnauthorizedError("Invalid or expired passkey ceremony"))
+	case errors.Is(err, ErrInvalidCredentials):
+		httpx.WriteError(w, httpx.UnauthorizedError("Invalid credentials"))
 	default:
 		httpx.WriteError(w, err)
 	}

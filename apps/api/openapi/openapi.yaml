@@ -422,6 +422,151 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/auth/passkeys/register/begin:
+    post:
+      summary: Begin passkey registration
+      operationId: passkeyRegisterBegin
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      responses:
+        "200":
+          description: WebAuthn PublicKeyCredentialCreationOptions
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Passkeys are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/auth/passkeys/register/finish:
+    post:
+      summary: Finish passkey registration
+      operationId: passkeyRegisterFinish
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+      responses:
+        "201":
+          description: Registered passkey
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Passkeys are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/auth/passkeys/login/begin:
+    post:
+      summary: Begin passkey login
+      operationId: passkeyLoginBegin
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                identifier:
+                  type: string
+                  description: Email or username; omit for a discoverable passkey login.
+      responses:
+        "200":
+          description: WebAuthn request options and one-time ceremony reference
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [options, session_ref]
+                properties:
+                  options:
+                    type: object
+                    additionalProperties: true
+                  session_ref:
+                    type: string
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "503":
+          description: Passkeys are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/auth/passkeys/login/finish:
+    post:
+      summary: Finish passkey login
+      operationId: passkeyLoginFinish
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session_ref, assertion]
+              properties:
+                session_ref:
+                  type: string
+                assertion:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "200":
+          description: Token pair
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Passkeys are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /v1/users/me:
     get:
       summary: Get the caller's profile, settings, and counters

@@ -3,6 +3,7 @@
 package httpx
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -106,6 +107,37 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64)
 		if errors.Is(err, io.EOF) {
 			return ValidationError("Request body is required", nil)
 		}
+		return ValidationError("Malformed JSON body", nil)
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return ValidationError("Request body must contain a single JSON object", nil)
+	}
+	return nil
+}
+
+// DecodeJSONOptional reads a JSON object when a body is present and treats an
+// empty body as an omitted optional request.
+func DecodeJSONOptional(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) error {
+	if r.Body == nil {
+		return nil
+	}
+	if maxBytes <= 0 {
+		maxBytes = DefaultMaxBodyBytes
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
+	if err != nil {
+		return ValidationError("Malformed JSON body", nil)
+	}
+	if int64(len(raw)) > maxBytes {
+		return TooLargeError("Request body is too large")
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
 		return ValidationError("Malformed JSON body", nil)
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/nova/nova/apps/api/internal/config"
@@ -34,11 +35,18 @@ type Service struct {
 	Redis  redis.UniversalClient
 	Config *config.Config
 	Logger *slog.Logger
+
+	webAuthn    *webauthn.WebAuthn
+	webAuthnErr error
 }
 
 // NewService constructs an identity service.
 func NewService(database *db.DB, cache redis.UniversalClient, cfg *config.Config, logger *slog.Logger) *Service {
-	return &Service{DB: database, Redis: cache, Config: cfg, Logger: logger}
+	wa, err := newWebAuthn(cfg)
+	return &Service{
+		DB: database, Redis: cache, Config: cfg, Logger: logger,
+		webAuthn: wa, webAuthnErr: err,
+	}
 }
 
 // TokenResult is a freshly generated opaque token and its SHA-256 digest.
