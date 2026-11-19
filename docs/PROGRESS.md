@@ -43,7 +43,7 @@ A task is checked only after its verification command passes, lint passes, tests
 
 ## P3 — Devices & keys
 
-- [ ] P3-T1 — `POST /devices`, `GET /devices`, `DELETE /devices/{id}`; new-device notification + email + WS event hook
+- [x] P3-T1 — `POST /devices`, `GET /devices`, `DELETE /devices/{id}`; new-device notification + email + WS event hook
 - [ ] P3-T2 — `PUT /keys/signed-prekey`, `POST /keys/prekeys`, `GET /keys/prekey-count`
 - [ ] P3-T3 — `POST /keys/bundles` with atomic one-time-prekey consumption
 - [ ] P3-T4 — `packages/crypto`: `E2EEEngine`, `SecureKeyStore`, `DevStaticEcdhEngine` (Section 11), safety-number function
