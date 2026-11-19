@@ -18,9 +18,23 @@ export function uniqueAccount(prefix = 'e2e'): TestAccount {
   };
 }
 
-/** Waits until React has attached event handlers before the test interacts with the page. */
+/**
+ * Waits until React has attached event handlers before the test interacts with
+ * the page. The body marker set by Providers can appear before a suspended
+ * child form has hydrated, so also wait for React's internal props on the
+ * first input to avoid `fill()` racing a controlled input's state reset.
+ */
 export async function waitForHydration(page: Page): Promise<void> {
   await page.locator('body[data-hydrated="true"]').waitFor({ state: 'attached' });
+  await page.waitForFunction(() => {
+    const input = document.querySelector('input');
+    if (input === null) {
+      return true;
+    }
+    return Object.keys(input).some(
+      (key) => key.startsWith('__reactProps$') || key.startsWith('__reactFiber$'),
+    );
+  });
 }
 
 export async function gotoAndHydrate(page: Page, path: string): Promise<void> {
