@@ -124,7 +124,8 @@ export class DevStaticEcdhEngine implements E2EEEngine {
     const identityKey = p256.getPublicKey(identityPrivate);
     await store.put(IDENTITY_PUBLIC_KEY, identityKey);
 
-    const registrationId = randomUint32();
+    // The API stores registration_id in a signed 32-bit integer column.
+    const registrationId = randomPositiveId();
     await store.put(REGISTRATION_ID_KEY, uint32ToBytes(registrationId));
 
     const signedPreKey = await this.createSignedPreKey();
