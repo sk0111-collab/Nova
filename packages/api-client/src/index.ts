@@ -1,2 +1,30 @@
-// Typed API client generated/maintained from apps/api/openapi/openapi.yaml (P5-T1).
-export {};
+export { ApiClient, isLoginSuccess, isMfaRequired } from './client';
+export type { ApiClientOptions, TokenProvider } from './client';
+export { ApiError, isApiError } from './errors';
+export type {
+  BundlesResponse,
+  ClientKind,
+  Conversation,
+  ConversationMember,
+  Device,
+  DeviceBundle,
+  EnvelopeInput,
+  ErrorBody,
+  LoginResult,
+  LoginSuccess,
+  MfaRequired,
+  MessageMeta,
+  Page,
+  PreKeyInput,
+  PublicUser,
+  RegisterDeviceRequest,
+  RealtimeTicket,
+  SendMessageRequest,
+  SendMessageResult,
+  Session,
+  SessionUser,
+  SignedPreKey,
+  TokenPair,
+  User,
+  UserSettings,
+} from './types';

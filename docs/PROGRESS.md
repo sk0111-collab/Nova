@@ -65,7 +65,7 @@ A task is checked only after its verification command passes, lint passes, tests
 
 ## P5 — Web app: auth + chat
 
-- [ ] P5-T1 — Next.js app scaffold, tokens/theme, layout, API client package, error boundary
+- [x] P5-T1 — Next.js app scaffold, tokens/theme, layout, API client package, error boundary
 - [ ] P5-T2 — Auth screens (register, verify, login, MFA step, forgot/reset)
 - [ ] P5-T3 — Session handling (memory token, silent refresh, 401 retry)
 - [ ] P5-T4 — Device registration on first login + IndexedDB key store

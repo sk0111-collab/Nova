@@ -1,0 +1,157 @@
+/** Wire types mirroring apps/api/openapi/openapi.yaml (snake_case JSON). */
+
+export type ClientKind = 'web' | 'ios' | 'android';
+
+export interface ErrorBody {
+  error: { code: string; message: string; details?: Record<string, unknown> };
+}
+
+export interface Page<T> {
+  items: T[];
+  next_cursor: string | null;
+}
+
+export interface UserSettings {
+  read_receipts?: boolean;
+  show_presence?: boolean;
+  show_typing?: boolean;
+  theme?: 'system' | 'light' | 'dark';
+  [key: string]: unknown;
+}
+
+export interface PublicUser {
+  id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+}
+
+/** Compact user summary embedded in login/MFA responses (Section 8.1). */
+export interface SessionUser {
+  id: string;
+  username: string;
+  email: string;
+  display_name: string;
+  email_verified: boolean;
+}
+
+export interface User extends PublicUser {
+  email: string;
+  email_verified_at: string | null;
+  visibility: 'public' | 'private';
+  bio: string | null;
+  settings: UserSettings;
+  counts?: { followers?: number; following?: number; posts?: number };
+}
+
+export interface TokenPair {
+  access_token: string;
+  expires_in: number;
+  refresh_token?: string;
+}
+
+export interface LoginSuccess extends TokenPair {
+  user: SessionUser;
+}
+
+export interface MfaRequired {
+  mfa_required: true;
+  mfa_ticket: string;
+}
+
+export type LoginResult = LoginSuccess | MfaRequired;
+
+export interface Device {
+  id: string;
+  name: string;
+  platform: string;
+  created_at: string;
+  last_seen_at: string | null;
+  status: 'active' | 'revoked';
+  current: boolean;
+}
+
+export interface Session {
+  id: string;
+  client: string;
+  user_agent: string;
+  ip_masked: string;
+  created_at: string;
+  last_used_at: string;
+  current: boolean;
+}
+
+export interface PreKeyInput {
+  id: number;
+  public_key: string;
+}
+
+export interface SignedPreKey {
+  id: number;
+  public_key: string;
+  signature: string;
+}
+
+export interface RegisterDeviceRequest {
+  name: string;
+  platform: string;
+  registration_id: number;
+  identity_key: string;
+  signed_prekey: SignedPreKey;
+  one_time_prekeys: PreKeyInput[];
+}
+
+export interface DeviceBundle {
+  device_id: string;
+  registration_id: number;
+  identity_key: string;
+  signed_prekey: SignedPreKey;
+  one_time_prekey: PreKeyInput | null;
+}
+
+export interface BundlesResponse {
+  user_id: string;
+  devices: DeviceBundle[];
+}
+
+export type ConversationMember = PublicUser;
+
+export interface Conversation {
+  id: string;
+  type: 'direct' | 'group';
+  name: string | null;
+  members: ConversationMember[];
+  last_message_at: string | null;
+  unread_count: number;
+}
+
+export interface MessageMeta {
+  id: string;
+  sender_user_id: string;
+  created_at: string;
+  delivered_at: string | null;
+  read_at: string | null;
+}
+
+export interface EnvelopeInput {
+  recipient_device_id: string;
+  envelope_type: number;
+  ciphertext: string;
+}
+
+export interface SendMessageRequest {
+  conversation_id: string;
+  sender_device_id: string;
+  client_message_id: string;
+  envelopes: EnvelopeInput[];
+}
+
+export interface SendMessageResult {
+  message_id: string;
+  created_at: string;
+}
+
+export interface RealtimeTicket {
+  ticket: string;
+  expires_in: number;
+}

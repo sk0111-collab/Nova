@@ -7,3 +7,4 @@ build
 pnpm-lock.yaml
 apps/api
 NOVA_BUILD_SPEC.md
+**/next-env.d.ts

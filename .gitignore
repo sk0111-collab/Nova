@@ -10,6 +10,8 @@ build/
 out/
 coverage/
 *.tsbuildinfo
+test-results/
+playwright-report/
 
 # Go
 apps/api/bin/

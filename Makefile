@@ -80,7 +80,7 @@ dev-worker: ## Run the worker process
 	cd apps/api && go run ./cmd/worker
 
 dev-web: ## Run the web app (P5)
-	pnpm --filter nova-web dev
+	pnpm --filter web dev
 
 dev-admin: ## Run the admin app (P11)
 	pnpm --filter nova-admin dev
@@ -89,7 +89,7 @@ dev-mobile: ## Run the mobile app (P6)
 	pnpm --filter nova-mobile start
 
 lint: ## Lint Go and TypeScript, format check, typecheck
-	cd apps/api && $(GOLANGCI_LINT) run --concurrency=1 ./...
+	cd apps/api && $(GOLANGCI_LINT) run --concurrency=1 --timeout=5m ./...
 	pnpm lint
 	pnpm typecheck
 
@@ -101,7 +101,7 @@ test-integration: ## Run Docker-backed Go integration tests
 	cd apps/api && go test -tags=integration ./... -count=1
 
 e2e: ## Run Playwright end-to-end tests (P5)
-	pnpm --filter nova-web e2e
+	pnpm --filter web e2e
 
 openapi-check: ## Validate the OpenAPI document
 	cd apps/api && go run ./cmd/openapi-validate openapi/openapi.yaml
