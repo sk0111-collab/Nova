@@ -1,6 +1,7 @@
 package messaging
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 
@@ -32,9 +33,84 @@ func NewHandler(service *Service, requireAuth func(http.Handler) http.Handler) h
 	return r
 }
 
+// NewMessagesHandler builds the /messages router. It is mounted separately
+// from /conversations because the message endpoints live at the API root.
+func NewMessagesHandler(service *Service, requireAuth func(http.Handler) http.Handler) http.Handler {
+	h := &Handler{service: service}
+	r := chi.NewRouter()
+	r.Group(func(r chi.Router) {
+		r.Use(requireAuth)
+		r.Post("/", h.send)
+	})
+	return r
+}
+
 type createDirectBody struct {
 	Type   string `json:"type" validate:"required,oneof=direct"`
 	UserID string `json:"user_id" validate:"required"`
+}
+
+type envelopeBody struct {
+	RecipientDeviceID string `json:"recipient_device_id" validate:"required"`
+	EnvelopeType      int16  `json:"envelope_type" validate:"required,min=1,max=3"`
+	Ciphertext        string `json:"ciphertext" validate:"required,base64"`
+}
+
+type sendBody struct {
+	ConversationID  string         `json:"conversation_id" validate:"required"`
+	SenderDeviceID  string         `json:"sender_device_id" validate:"required"`
+	ClientMessageID string         `json:"client_message_id" validate:"required"`
+	Envelopes       []envelopeBody `json:"envelopes" validate:"required,min=1,dive"`
+}
+
+func (h *Handler) send(w http.ResponseWriter, r *http.Request) {
+	var req sendBody
+	if err := decodeAndValidateMax(w, r, &req, httpx.MessageMaxBodyBytes); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	envelopes := make([]EnvelopeInput, 0, len(req.Envelopes))
+	for _, item := range req.Envelopes {
+		ciphertext, err := base64.StdEncoding.DecodeString(item.Ciphertext)
+		if err != nil || len(ciphertext) == 0 || len(ciphertext) > MaxCiphertextBytes {
+			httpx.WriteError(w, httpx.ValidationError("Invalid envelope ciphertext", nil))
+			return
+		}
+		envelopes = append(envelopes, EnvelopeInput{
+			RecipientDeviceID: item.RecipientDeviceID,
+			EnvelopeType:      item.EnvelopeType,
+			Ciphertext:        ciphertext,
+		})
+	}
+	userID, _ := auth.UserIDFromContext(r.Context())
+	sessionID, _ := auth.SessionIDFromContext(r.Context())
+	result, err := h.service.Send(r.Context(), userID, sessionID, SendRequest{
+		ConversationID:  req.ConversationID,
+		SenderDeviceID:  req.SenderDeviceID,
+		ClientMessageID: req.ClientMessageID,
+		Envelopes:       envelopes,
+	})
+	if err != nil {
+		var mismatch *DeviceMismatchError
+		if errors.As(err, &mismatch) {
+			httpx.WriteError(w, httpx.NewError(http.StatusConflict, "device_mismatch",
+				"Recipient devices do not match conversation membership",
+				map[string]any{"missing_devices": mismatch.Missing, "extra_devices": mismatch.Extra}))
+			return
+		}
+		switch {
+		case errors.Is(err, ErrNotFound):
+			httpx.WriteError(w, httpx.NotFoundError("Not found"))
+		case errors.Is(err, ErrConflict):
+			httpx.WriteError(w, httpx.ConflictError("Message content differs from the original send", nil))
+		case errors.Is(err, ErrMessageInvalid):
+			httpx.WriteError(w, httpx.ValidationError("Invalid message request", nil))
+		default:
+			httpx.WriteError(w, err)
+		}
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, result)
 }
 
 func (h *Handler) createDirect(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +171,11 @@ func writeServiceError(w http.ResponseWriter, err error) {
 }
 
 func decodeAndValidate(w http.ResponseWriter, r *http.Request, dst any) error {
-	if err := httpx.DecodeJSON(w, r, dst, httpx.DefaultMaxBodyBytes); err != nil {
+	return decodeAndValidateMax(w, r, dst, httpx.DefaultMaxBodyBytes)
+}
+
+func decodeAndValidateMax(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) error {
+	if err := httpx.DecodeJSON(w, r, dst, maxBytes); err != nil {
 		return err
 	}
 	if err := requestValidator.Struct(dst); err != nil {

@@ -68,7 +68,8 @@ func run() error {
 		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth),
 		devices.NewHandler(deviceService, identity.RequireAuth),
 		keys.NewHandler(keyService, identity.RequireAuth),
-		messaging.NewHandler(messagingService, identity.RequireAuth))
+		messaging.NewHandler(messagingService, identity.RequireAuth),
+		messaging.NewMessagesHandler(messagingService, identity.RequireAuth))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,

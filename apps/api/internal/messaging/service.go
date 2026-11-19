@@ -55,14 +55,20 @@ type conversationRow struct {
 	unread   int
 }
 
-// Service owns conversation operations.
+// Service owns conversation and message operations.
 type Service struct {
-	DB *db.DB
+	DB        *db.DB
+	envelopes EnvelopeHook
 }
 
-// NewService constructs a messaging service.
-func NewService(database *db.DB) *Service {
-	return &Service{DB: database}
+// NewService constructs a messaging service. An optional envelope hook may be
+// supplied for immediate realtime delivery; outbox rows are always written.
+func NewService(database *db.DB, envelopes ...EnvelopeHook) *Service {
+	hook := EnvelopeHook(NoopEnvelopeHook{})
+	if len(envelopes) > 0 && envelopes[0] != nil {
+		hook = envelopes[0]
+	}
+	return &Service{DB: database, envelopes: hook}
 }
 
 // CreateDirect returns the existing direct conversation between the two users

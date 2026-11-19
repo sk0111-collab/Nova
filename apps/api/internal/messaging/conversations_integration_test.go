@@ -20,6 +20,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/auth"
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/db"
+	"github.com/nova/nova/apps/api/internal/devices"
 	"github.com/nova/nova/apps/api/internal/messaging"
 )
 
@@ -45,10 +46,13 @@ func newTestRouter(t *testing.T) (http.Handler, *config.Config, *db.DB) {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	identity := auth.NewService(database, rdb, cfg, logger)
+	deviceService := devices.NewService(database, devices.NoopHook{}, identity)
 	service := messaging.NewService(database)
 	router := chi.NewRouter()
 	router.Mount("/v1/auth", auth.NewHandler(identity))
+	router.Mount("/v1/devices", devices.NewHandler(deviceService, identity.RequireAuth))
 	router.Mount("/v1/conversations", messaging.NewHandler(service, identity.RequireAuth))
+	router.Mount("/v1/messages", messaging.NewMessagesHandler(service, identity.RequireAuth))
 	return router, cfg, database
 }
 
