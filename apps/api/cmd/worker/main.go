@@ -86,6 +86,28 @@ func run() error {
 				return err
 			},
 		},
+		{
+			name:  "envelope_expiry",
+			every: 10 * time.Minute,
+			run: func(ctx context.Context) error {
+				deleted, err := jobs.ExpireEnvelopes(ctx, database)
+				if err == nil && deleted > 0 {
+					logger.Info("envelope_expiry removed expired envelopes", "count", deleted)
+				}
+				return err
+			},
+		},
+		{
+			name:  "message_meta_purge",
+			every: time.Hour,
+			run: func(ctx context.Context) error {
+				deleted, err := jobs.PurgeMessageMeta(ctx, database)
+				if err == nil && deleted > 0 {
+					logger.Info("message_meta_purge removed old messages", "count", deleted)
+				}
+				return err
+			},
+		},
 	}
 	lastRun := make(map[string]time.Time, len(registered))
 
