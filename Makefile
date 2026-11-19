@@ -89,7 +89,7 @@ dev-mobile: ## Run the mobile app (P6)
 	pnpm --filter nova-mobile start
 
 lint: ## Lint Go and TypeScript, format check, typecheck
-	cd apps/api && $(GOLANGCI_LINT) run --concurrency=1 --timeout=5m ./...
+	cd apps/api && $(GOLANGCI_LINT) run --concurrency=1 --timeout=15m ./...
 	pnpm lint
 	pnpm typecheck
 
