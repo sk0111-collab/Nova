@@ -1096,6 +1096,61 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
+  /v1/realtime/ticket:
+    post:
+      summary: Issue a single-use WebSocket ticket
+      description: |
+        The ticket is valid for 30 seconds, stored in Redis under the SHA-256
+        of its random bytes, and deleted on first use (Section 9.1/10.1).
+      operationId: createRealtimeTicket
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RealtimeTicketRequest"
+      responses:
+        "200":
+          description: Single-use ticket
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RealtimeTicketResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Device not found or not bound to this session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/realtime:
+    get:
+      summary: Upgrade to the realtime WebSocket connection
+      description: |
+        Opens `wss://<host>/v1/realtime?ticket=<ticket>`. The server consumes
+        the single-use ticket, sends a `hello` frame, drains pending envelopes,
+        then delivers live frames. Invalid tickets are closed with code 4401;
+        a replacement connection closes the older socket with 4001. See
+        Section 10 for the full JSON frame protocol and close codes.
+      operationId: realtimeSocket
+      security: []
+      parameters:
+        - name: ticket
+          in: query
+          required: true
+          description: Single-use ticket from POST /v1/realtime/ticket.
+          schema:
+            type: string
+      responses:
+        "101":
+          description: Switching Protocols to the WebSocket frame protocol
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1659,3 +1714,21 @@ components:
         created_at:
           type: string
           format: date-time
+
+    RealtimeTicketRequest:
+      type: object
+      required: [device_id]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+
+    RealtimeTicketResponse:
+      type: object
+      required: [ticket, expires_in]
+      properties:
+        ticket:
+          type: string
+        expires_in:
+          type: integer
+          enum: [30]
