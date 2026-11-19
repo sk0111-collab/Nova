@@ -693,6 +693,34 @@ func rtSend(t *testing.T, env *testEnv, token, senderDevice, conversationID, rec
 	return body.MessageID
 }
 
+// rtSendToDevices sends one envelope to each of the exact recipient device IDs
+// and returns the created message id. The caller must supply the complete
+// expected device set (all active members' devices except the sender device),
+// matching Section 8.5's device_mismatch validation.
+func rtSendToDevices(t *testing.T, env *testEnv, token, senderDevice, conversationID string,
+	recipientDevices []string, ciphertext string) string {
+	t.Helper()
+	encoded := base64.StdEncoding.EncodeToString([]byte(ciphertext))
+	envelopes := make([]map[string]any, 0, len(recipientDevices))
+	for _, deviceID := range recipientDevices {
+		envelopes = append(envelopes, map[string]any{
+			"recipient_device_id": deviceID, "envelope_type": 1, "ciphertext": encoded,
+		})
+	}
+	rec := rtRequest(t, env.router, http.MethodPost, "/v1/messages", token, map[string]any{
+		"conversation_id": conversationID, "sender_device_id": senderDevice,
+		"client_message_id": uuid.NewString(), "envelopes": envelopes,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("send to devices status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		MessageID string `json:"message_id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	return body.MessageID
+}
+
 func rtCreateDirect(t *testing.T, router http.Handler, token, targetID string) struct{ ID string } {
 	t.Helper()
 	rec := rtRequest(t, router, http.MethodPost, "/v1/conversations", token, map[string]any{
