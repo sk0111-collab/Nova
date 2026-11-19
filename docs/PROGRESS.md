@@ -68,7 +68,7 @@ A task is checked only after its verification command passes, lint passes, tests
 - [x] P5-T1 — Next.js app scaffold, tokens/theme, layout, API client package, error boundary
 - [x] P5-T2 — Auth screens (register, verify, login, MFA step, forgot/reset)
 - [x] P5-T3 — Session handling (memory token, silent refresh, 401 retry)
-- [ ] P5-T4 — Device registration on first login + IndexedDB key store
+- [x] P5-T4 — Device registration on first login + IndexedDB key store
 - [ ] P5-T5 — WS manager with reconnect/backoff + dedupe store
 - [ ] P5-T6 — Conversation list, chat screen, composer, optimistic send, ticks
 - [ ] P5-T7 — Offline behaviour: user B offline, A sends, B reconnects and receives exactly once
