@@ -52,7 +52,7 @@ A task is checked only after its verification command passes, lint passes, tests
 
 ## P4 — Messaging backend + realtime
 
-- [ ] P4-T1 — `POST /conversations` (direct) + `GET /conversations` + `GET /conversations/{id}`
+- [x] P4-T1 — `POST /conversations` (direct) + `GET /conversations` + `GET /conversations/{id}`
 - [ ] P4-T2 — `POST /messages` full algorithm (Section 8.5) incl. `device_mismatch` and idempotency
 - [ ] P4-T3 — WS: ticket endpoint, connect, hello, drain, ack, ping/pong, close codes (Section 10)
 - [ ] P4-T4 — Redis pub/sub fan-out + `outbox_publisher`

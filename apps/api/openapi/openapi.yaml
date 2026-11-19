@@ -970,6 +970,89 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
+  /v1/conversations:
+    post:
+      summary: Create or fetch a direct conversation
+      description: |
+        Idempotent by the canonical direct key. Cannot DM yourself, a blocked
+        or blocking user, or a suspended/deleted user.
+      operationId: createDirectConversation
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDirectRequest"
+      responses:
+        "200":
+          description: The existing or newly created conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: User is unavailable or a block is in place
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    get:
+      summary: List the caller's conversations
+      operationId: listConversations
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Cursor-paginated conversations ordered by last activity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/conversations/{id}:
+    get:
+      summary: Get one conversation the caller is a member of
+      operationId: getConversation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Conversation not found or caller is not a member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -986,6 +1069,23 @@ components:
       schema:
         type: string
         enum: [web, ios, android]
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: Page size (default 20, max 50).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+    CursorParam:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from a previous response's next_cursor.
+      schema:
+        type: string
 
   responses:
     ValidationFailed:
@@ -1408,3 +1508,67 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DeviceBundle"
+
+    CreateDirectRequest:
+      type: object
+      required: [type, user_id]
+      properties:
+        type:
+          type: string
+          enum: [direct]
+        user_id:
+          type: string
+          format: uuid
+
+    ConversationMember:
+      type: object
+      required: [user_id, username, display_name, avatar_url]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+          nullable: true
+
+    Conversation:
+      type: object
+      required: [id, type, name, members, last_message_at, unread_count]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [direct, group]
+        name:
+          type: string
+          nullable: true
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationMember"
+        last_message_at:
+          type: string
+          format: date-time
+        unread_count:
+          type: integer
+          minimum: 0
+
+    ConversationPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Conversation"
+        next_cursor:
+          type: string
+          nullable: true
+
+

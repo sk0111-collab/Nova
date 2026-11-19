@@ -67,7 +67,8 @@ func userLimit(counter middleware.Counter, logger *slog.Logger, secret []byte, l
 
 // newRouter builds the HTTP handler. Optional handlers are mounted in order:
 // handlers[0] at /v1/auth, handlers[1] at /v1/users, handlers[2] at
-// /v1/devices, and handlers[3] at /v1/keys. Tests omit them as needed.
+// /v1/devices, handlers[3] at /v1/keys, and handlers[4] at
+// /v1/conversations. Tests omit them as needed.
 func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, handlers ...http.Handler) http.Handler {
 	router := chi.NewRouter()
 
@@ -155,6 +156,12 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 			// POST /keys/bundles: 60/min per user (Section 9.4).
 			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 60, time.Minute, "/v1/keys/bundles"))
 			r.Mount("/", handlers[3])
+		})
+	}
+	if len(handlers) > 4 && handlers[4] != nil {
+		router.Route("/v1/conversations", func(r chi.Router) {
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
+			r.Mount("/", handlers[4])
 		})
 	}
 
