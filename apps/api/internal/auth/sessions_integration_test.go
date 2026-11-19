@@ -225,7 +225,7 @@ func sessionsRequest(t *testing.T, router http.Handler, method, path, client, to
 			t.Fatalf("marshal request: %v", err)
 		}
 	}
-	req := httptest.NewRequest(method, path, bytes.NewReader(payload))
+	req := httptest.NewRequestWithContext(context.Background(), method, path, bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Nova-Client", client)
 	if userAgent != "" {

@@ -67,6 +67,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RegisterRequest"
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "201":
           description: Account created or email already registered
           content:
@@ -100,6 +102,8 @@ paths:
                 token:
                   type: string
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "204":
           description: Email verified
         "400":
@@ -125,6 +129,8 @@ paths:
                   type: string
                   format: email
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "202":
           description: Request accepted
         "400":
@@ -147,6 +153,8 @@ paths:
             schema:
               $ref: "#/components/schemas/LoginRequest"
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: Token pair or MFA challenge
           headers:
@@ -193,6 +201,8 @@ paths:
                   type: string
                   description: Required for ios/android clients; ignored for web clients.
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: Rotated token pair
           headers:
@@ -216,6 +226,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/NovaClient"
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "204":
           description: Session revoked
         "401":
@@ -231,6 +243,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/NovaClient"
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: Active sessions
           content:
@@ -258,6 +272,8 @@ paths:
             type: string
             format: uuid
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "204":
           description: Session revoked
         "400":
@@ -291,6 +307,8 @@ paths:
                   type: string
                   format: email
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "202":
           description: Request accepted
         "400":
@@ -317,6 +335,8 @@ paths:
                 new_password:
                   type: string
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "204":
           description: Password reset
         "400":
@@ -344,6 +364,8 @@ paths:
                 new_password:
                   type: string
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "204":
           description: Password changed
         "400":
@@ -373,6 +395,8 @@ paths:
                   type: string
                   description: Six-digit TOTP code or a recovery code.
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: Token pair
           content:
@@ -393,6 +417,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/NovaClient"
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: Authenticator URI and one-time secret
           content:
@@ -427,6 +453,8 @@ paths:
                 code:
                   type: string
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: Ten single-use recovery codes
           content:
@@ -465,6 +493,8 @@ paths:
                 code:
                   type: string
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "204":
           description: TOTP disabled
         "400":
@@ -481,6 +511,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/NovaClient"
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: WebAuthn PublicKeyCredentialCreationOptions
           content:
@@ -517,6 +549,8 @@ paths:
                   type: string
                   maxLength: 100
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "201":
           description: Registered passkey
           content:
@@ -557,6 +591,8 @@ paths:
                   type: string
                   description: Email or username; omit for a discoverable passkey login.
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: WebAuthn request options and one-time ceremony reference
           content:
@@ -600,6 +636,8 @@ paths:
                   type: object
                   additionalProperties: true
       responses:
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "200":
           description: Token pair
           content:
@@ -741,6 +779,17 @@ components:
             $ref: "#/components/schemas/Error"
     Unauthorized:
       description: Invalid or revoked credentials/session
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RateLimited:
+      description: Rate limit exceeded (Section 9.4)
+      headers:
+        Retry-After:
+          description: Seconds until the caller may retry.
+          schema:
+            type: integer
       content:
         application/json:
           schema:

@@ -37,7 +37,7 @@ A task is checked only after its verification command passes, lint passes, tests
 - [x] P2-T7 — TOTP setup/confirm/disable, recovery codes, `mfa_ticket` flow
 - [x] P2-T8 - Passkeys register/login (go-webauthn)
 - [x] P2-T9 - Sessions list/revoke endpoints; account deletion (soft)
-- [ ] P2-T10 — Rate limits from 9.4 on all auth endpoints
+- [x] P2-T10 - Rate limits from 9.4 on all auth endpoints
 
 **DoD P2:** full account lifecycle works via curl/httpie; anti-enumeration and rate-limit tests pass; OpenAPI updated.
 

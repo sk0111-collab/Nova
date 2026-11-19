@@ -4,11 +4,13 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/nova/nova/apps/api/internal/auth"
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/httpx"
 	"github.com/nova/nova/apps/api/internal/middleware"
@@ -26,6 +28,22 @@ type redisPinger struct {
 
 func (p redisPinger) Ping(ctx context.Context) error {
 	return p.client.Ping(ctx).Err()
+}
+
+// authUserLimitKey returns a per-user limiter key for a valid bearer token, or
+// an empty key when the request has none (those are handled by AuthLimits).
+func authUserLimitKey(secret []byte) func(*http.Request) string {
+	return func(r *http.Request) string {
+		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || strings.TrimSpace(raw) == "" {
+			return ""
+		}
+		claims, err := auth.ParseAccessToken(secret, strings.TrimSpace(raw))
+		if err != nil || claims.Subject == "" {
+			return ""
+		}
+		return "ratelimit:user:" + claims.Subject
+	}
 }
 
 // newRouter builds the HTTP handler. Optional handlers are mounted in order:
@@ -78,6 +96,23 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 
 	if len(handlers) > 0 && handlers[0] != nil {
 		router.Route("/v1/auth", func(r chi.Router) {
+			// Per-endpoint Section 9.4 limits for anonymous auth calls.
+			r.Use(middleware.AuthLimits{
+				Counter:        limiter,
+				Logger:         logger,
+				TrustedProxies: cfg.TrustedProxies,
+			}.Handler)
+			// Authenticated auth calls use the per-user default of 600/min.
+			// The token is parsed here because identity is not yet in the
+			// request context; RequireAuth still validates the session.
+			r.Use(middleware.RateLimit{
+				Counter:    limiter,
+				Limit:      600,
+				Window:     time.Minute,
+				Logger:     logger,
+				FailClosed: true,
+				KeyFunc:    authUserLimitKey(cfg.JWTSecret),
+			}.Handler)
 			r.Mount("/", handlers[0])
 		})
 	}

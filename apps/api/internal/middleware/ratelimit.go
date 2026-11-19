@@ -70,6 +70,10 @@ type RateLimit struct {
 	Logger         *slog.Logger
 	FailClosed     bool
 	TrustedProxies []netip.Prefix
+	// KeyFunc overrides the default per-IP key. Returning an empty key skips
+	// limiting, which is useful when an identity is only available after
+	// another middleware has run.
+	KeyFunc func(*http.Request) string
 }
 
 // Handler enforces the limit.
@@ -91,6 +95,14 @@ func (rl RateLimit) Handler(next http.Handler) http.Handler {
 		}
 
 		key := "ratelimit:ip:" + clientIP(r, rl.TrustedProxies)
+		if rl.KeyFunc != nil {
+			scoped := rl.KeyFunc(r)
+			if scoped == "" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			key = scoped
+		}
 		count, ttl, err := rl.Counter.Increment(r.Context(), key, window)
 		if err != nil {
 			if rl.Logger != nil {
