@@ -753,6 +753,223 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /v1/devices:
+    post:
+      summary: Register a device
+      description: |
+        Registers a new device and binds it to the current session. A user may
+        have at most 10 active devices. Creates a new_device notification and
+        email, and emits a device_added event to the user's other devices.
+        All bytea fields travel as base64.
+      operationId: registerDevice
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterDeviceRequest"
+      responses:
+        "201":
+          description: Device registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceCreated"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          description: Invalid credentials or device registered from another user's session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Active device limit reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    get:
+      summary: List the caller's devices
+      operationId: listDevices
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The caller's devices, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/devices/{id}:
+    delete:
+      summary: Revoke a device
+      description: |
+        Revokes one of the caller's own devices, tears down its session, and
+        deletes its pending message envelopes.
+      operationId: revokeDevice
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Device identifier.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Device revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Device not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/keys/signed-prekey:
+    put:
+      summary: Rotate a device's signed prekey
+      operationId: updateSignedPreKey
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignedPreKeyUpdateRequest"
+      responses:
+        "204":
+          description: Signed prekey updated
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Device not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/keys/prekeys:
+    post:
+      summary: Store one-time prekeys for a device
+      description: At most 100 keys per call and 500 stored keys per device.
+      operationId: addPreKeys
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PreKeysRequest"
+      responses:
+        "204":
+          description: One-time prekeys stored
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Device not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: One-time prekey limit reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/keys/prekey-count:
+    get:
+      summary: Count stored one-time prekeys for a device
+      operationId: preKeyCount
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: device_id
+          in: query
+          required: true
+          description: Device identifier.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Number of stored one-time prekeys
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreKeyCount"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Device not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/keys/bundles:
+    post:
+      summary: Fetch a user's prekey bundles
+      description: |
+        Returns the public key material for every active device of the target
+        user, atomically consuming one one-time prekey per device. Bundles are
+        refused when either user has blocked the other.
+      operationId: keyBundles
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BundlesRequest"
+      responses:
+        "200":
+          description: Prekey bundles for the target user's active devices
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BundlesResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Bundles are unavailable between blocked users
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -999,3 +1216,195 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Session"
+
+    SignedPreKeyInput:
+      type: object
+      required: [id, public_key, signature]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        public_key:
+          type: string
+          format: byte
+        signature:
+          type: string
+          format: byte
+
+    PreKeyInput:
+      type: object
+      required: [id, public_key]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        public_key:
+          type: string
+          format: byte
+
+    RegisterDeviceRequest:
+      type: object
+      required:
+        - name
+        - platform
+        - registration_id
+        - identity_key
+        - signed_prekey
+        - one_time_prekeys
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        platform:
+          type: string
+          enum: [ios, android, web]
+        registration_id:
+          type: integer
+          minimum: 1
+        identity_key:
+          type: string
+          format: byte
+        signed_prekey:
+          $ref: "#/components/schemas/SignedPreKeyInput"
+        one_time_prekeys:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/PreKeyInput"
+
+    DeviceCreated:
+      type: object
+      required: [device_id]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+
+    DeviceView:
+      type: object
+      required: [id, name, platform, created_at, last_seen_at, status, current]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        platform:
+          type: string
+          enum: [ios, android, web]
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+        status:
+          type: string
+          enum: [active, revoked]
+        current:
+          type: boolean
+          description: True for the device bound to the current session.
+
+    DeviceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeviceView"
+
+    SignedPreKeyUpdateRequest:
+      type: object
+      required: [device_id, signed_prekey]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        signed_prekey:
+          $ref: "#/components/schemas/SignedPreKeyInput"
+
+    PreKeysRequest:
+      type: object
+      required: [device_id, one_time_prekeys]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        one_time_prekeys:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/PreKeyInput"
+
+    PreKeyCount:
+      type: object
+      required: [count]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+
+    SignedPreKey:
+      type: object
+      required: [id, public_key, signature]
+      properties:
+        id:
+          type: integer
+        public_key:
+          type: string
+          format: byte
+        signature:
+          type: string
+          format: byte
+
+    PreKeyView:
+      type: object
+      required: [id, public_key]
+      properties:
+        id:
+          type: integer
+        public_key:
+          type: string
+          format: byte
+
+    DeviceBundle:
+      type: object
+      required: [device_id, registration_id, identity_key, signed_prekey, one_time_prekey]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        registration_id:
+          type: integer
+        identity_key:
+          type: string
+          format: byte
+        signed_prekey:
+          $ref: "#/components/schemas/SignedPreKey"
+        one_time_prekey:
+          $ref: "#/components/schemas/PreKeyView"
+          nullable: true
+
+    BundlesRequest:
+      type: object
+      required: [user_id]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+
+    BundlesResponse:
+      type: object
+      required: [user_id, devices]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeviceBundle"

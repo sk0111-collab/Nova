@@ -46,8 +46,28 @@ func authUserLimitKey(secret []byte) func(*http.Request) string {
 	}
 }
 
+// userLimit applies a per-user fixed-window limit. When path is non-empty the
+// limit only applies to POSTs to that exact path, so per-endpoint Section 9.4
+// limits can coexist with the 600/min authenticated default.
+func userLimit(counter middleware.Counter, logger *slog.Logger, secret []byte, limit int, window time.Duration, path string) func(http.Handler) http.Handler {
+	return middleware.RateLimit{
+		Counter:    counter,
+		Limit:      limit,
+		Window:     window,
+		Logger:     logger,
+		FailClosed: true,
+		KeyFunc: func(r *http.Request) string {
+			if path != "" && (r.Method != http.MethodPost || r.URL.Path != path) {
+				return ""
+			}
+			return authUserLimitKey(secret)(r)
+		},
+	}.Handler
+}
+
 // newRouter builds the HTTP handler. Optional handlers are mounted in order:
-// handlers[0] at /v1/auth and handlers[1] at /v1/users. Tests omit both.
+// handlers[0] at /v1/auth, handlers[1] at /v1/users, handlers[2] at
+// /v1/devices, and handlers[3] at /v1/keys. Tests omit them as needed.
 func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, handlers ...http.Handler) http.Handler {
 	router := chi.NewRouter()
 
@@ -119,6 +139,22 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 	if len(handlers) > 1 && handlers[1] != nil {
 		router.Route("/v1/users", func(r chi.Router) {
 			r.Mount("/", handlers[1])
+		})
+	}
+	if len(handlers) > 2 && handlers[2] != nil {
+		router.Route("/v1/devices", func(r chi.Router) {
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
+			// POST /devices: 5/hour per user (Section 9.4).
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 5, time.Hour, "/v1/devices"))
+			r.Mount("/", handlers[2])
+		})
+	}
+	if len(handlers) > 3 && handlers[3] != nil {
+		router.Route("/v1/keys", func(r chi.Router) {
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
+			// POST /keys/bundles: 60/min per user (Section 9.4).
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 60, time.Minute, "/v1/keys/bundles"))
+			r.Mount("/", handlers[3])
 		})
 	}
 

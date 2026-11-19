@@ -7,11 +7,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -139,6 +141,168 @@ func TestKeysSignedPrekeyAndPrekeyLimits(t *testing.T) {
 	if foreign.Code != http.StatusNotFound {
 		t.Fatalf("foreign device status = %d (%s)", foreign.Code, foreign.Body.String())
 	}
+}
+
+func TestKeyBundlesAtomicConsumptionAndBlockRules(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	router, cfg, database := newTestRouter(t)
+	ctx := context.Background()
+
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	emailA := "bundle-a-" + suffix + "@example.test"
+	emailB := "bundle-b-" + suffix + "@example.test"
+	userA := seedKeyUser(t, database, emailA, "bun_a_"+suffix, "CorrectHorse9!")
+	userB := seedKeyUser(t, database, emailB, "bun_b_"+suffix, "CorrectHorse9!")
+	t.Cleanup(func() {
+		_, _ = database.Pool.Exec(ctx, `DELETE FROM users WHERE id = ANY($1::uuid[])`, []uuid.UUID{userA, userB})
+	})
+
+	tokenA := keyLogin(t, router, cfg, emailA, "CorrectHorse9!")
+	tokenB := keyLogin(t, router, cfg, emailB, "CorrectHorse9!")
+	registerKeyDevice(t, router, tokenA, "A Laptop", "web", 11, 5)
+	deviceB := registerKeyDevice(t, router, tokenB, "B Phone", "ios", 22, 100)
+
+	// DoD: two simulated devices can fetch each other's bundles.
+	bundleForB := keyBundle(t, router, tokenA, userB.String())
+	if len(bundleForB.Devices) != 1 || bundleForB.Devices[0].DeviceID != deviceB ||
+		bundleForB.Devices[0].RegistrationID != 22 || bundleForB.Devices[0].IdentityKey == "" ||
+		bundleForB.Devices[0].SignedPreKey.PublicKey == "" || bundleForB.Devices[0].SignedPreKey.Signature == "" {
+		t.Fatalf("B bundle = %#v", bundleForB)
+	}
+	if bundleForB.Devices[0].OneTimePreKey == nil {
+		t.Fatal("bundle did not consume a one-time prekey")
+	}
+	bundleForA := keyBundle(t, router, tokenB, userA.String())
+	if len(bundleForA.Devices) != 1 || bundleForA.Devices[0].DeviceID == "" {
+		t.Fatalf("A bundle = %#v", bundleForA)
+	}
+
+	// 50 parallel claims never return the same one-time prekey.
+	type claim struct {
+		id  int64
+		err error
+	}
+	claims := make(chan claim, 50)
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := bundleRequest(router, tokenA, userB.String())
+			if rec.Code != http.StatusOK {
+				claims <- claim{err: fmt.Errorf("bundle status = %d (%s)", rec.Code, rec.Body.String())}
+				return
+			}
+			var response bundleResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+				claims <- claim{err: fmt.Errorf("decode bundle: %w", err)}
+				return
+			}
+			if len(response.Devices) != 1 || response.Devices[0].OneTimePreKey == nil {
+				claims <- claim{err: fmt.Errorf("missing one-time prekey in bundle: %#v", response.Devices)}
+				return
+			}
+			claims <- claim{id: response.Devices[0].OneTimePreKey.ID}
+		}()
+	}
+	wg.Wait()
+	close(claims)
+
+	seen := make(map[int64]bool, 50)
+	for result := range claims {
+		if result.err != nil {
+			t.Fatalf("parallel bundle claim: %v", result.err)
+		}
+		if seen[result.id] {
+			t.Fatalf("one-time prekey %d was returned twice", result.id)
+		}
+		seen[result.id] = true
+	}
+	if len(seen) != 50 {
+		t.Fatalf("unique one-time prekeys = %d, want 50", len(seen))
+	}
+	remaining := keyPreKeyCount(t, router, tokenB, deviceB)
+	if remaining != 100-1-50 {
+		t.Fatalf("remaining prekeys = %d, want %d", remaining, 100-1-50)
+	}
+
+	// Bundles are refused when either user blocked the other.
+	if _, err := database.Pool.Exec(ctx, `
+		INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)`, userB, userA); err != nil {
+		t.Fatalf("insert block: %v", err)
+	}
+	blocked := keyRequest(t, router, http.MethodPost, "/v1/keys/bundles", tokenA,
+		map[string]string{"user_id": userB.String()})
+	if blocked.Code != http.StatusForbidden {
+		t.Fatalf("blocked B->A bundle status = %d (%s)", blocked.Code, blocked.Body.String())
+	}
+	if _, err := database.Pool.Exec(ctx, `
+		DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2`, userB, userA); err != nil {
+		t.Fatalf("delete block: %v", err)
+	}
+
+	// A device with no remaining one-time prekeys yields a null entry.
+	drained := registerKeyDevice(t, router, tokenA, "A Drained", "android", 33, 1)
+	_ = keyBundle(t, router, tokenA, userA.String()) // consume the single prekey
+	bundle := keyBundle(t, router, tokenA, userA.String())
+	var found bool
+	for _, item := range bundle.Devices {
+		if item.DeviceID == drained {
+			found = true
+			if item.OneTimePreKey != nil {
+				t.Fatalf("drained device returned a one-time prekey: %#v", item.OneTimePreKey)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("drained device missing from bundle: %#v", bundle.Devices)
+	}
+}
+
+type bundleResponse struct {
+	UserID  string `json:"user_id"`
+	Devices []struct {
+		DeviceID       string `json:"device_id"`
+		RegistrationID int64  `json:"registration_id"`
+		IdentityKey    string `json:"identity_key"`
+		SignedPreKey   struct {
+			ID        int64  `json:"id"`
+			PublicKey string `json:"public_key"`
+			Signature string `json:"signature"`
+		} `json:"signed_prekey"`
+		OneTimePreKey *struct {
+			ID        int64  `json:"id"`
+			PublicKey string `json:"public_key"`
+		} `json:"one_time_prekey"`
+	} `json:"devices"`
+}
+
+func bundleRequest(router http.Handler, token, userID string) *httptest.ResponseRecorder {
+	payload := strings.NewReader(`{"user_id":"` + userID + `"}`)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/keys/bundles", payload)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Nova-Client", "ios")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+func keyBundle(t *testing.T, router http.Handler, token, userID string) bundleResponse {
+	t.Helper()
+	rec := bundleRequest(router, token, userID)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bundle status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var response bundleResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode bundle: %v", err)
+	}
+	return response
 }
 
 func preKeysBody(deviceID string, count, startID int) map[string]any {

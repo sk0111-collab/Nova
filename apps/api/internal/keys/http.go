@@ -29,6 +29,7 @@ func NewHandler(service *Service, requireAuth func(http.Handler) http.Handler) h
 		r.Put("/signed-prekey", h.updateSignedPreKey)
 		r.Post("/prekeys", h.addPreKeys)
 		r.Get("/prekey-count", h.preKeyCount)
+		r.Post("/bundles", h.bundles)
 	})
 	return r
 }
@@ -50,6 +51,10 @@ type signedPreKeyBody struct {
 type preKeysBody struct {
 	DeviceID       string       `json:"device_id" validate:"required"`
 	OneTimePreKeys []preKeyBody `json:"one_time_prekeys" validate:"required,min=1,max=100,dive"`
+}
+
+type bundlesBody struct {
+	UserID string `json:"user_id" validate:"required"`
 }
 
 func (h *Handler) updateSignedPreKey(w http.ResponseWriter, r *http.Request) {
@@ -119,12 +124,29 @@ func (h *Handler) preKeyCount(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]int{"count": count})
 }
 
+func (h *Handler) bundles(w http.ResponseWriter, r *http.Request) {
+	var req bundlesBody
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, _ := auth.UserIDFromContext(r.Context())
+	response, err := h.service.Bundles(r.Context(), userID, req.UserID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, response)
+}
+
 func writeServiceError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, ErrDeviceNotFound):
+	case errors.Is(err, ErrDeviceNotFound), errors.Is(err, ErrUserNotFound):
 		httpx.WriteError(w, httpx.NotFoundError("Not found"))
 	case errors.Is(err, ErrPreKeyLimit):
 		httpx.WriteError(w, httpx.ConflictError("One-time prekey limit reached", nil))
+	case errors.Is(err, ErrBlocked):
+		httpx.WriteError(w, httpx.ForbiddenError("Bundles are unavailable between blocked users"))
 	case errors.Is(err, ErrInvalidKey):
 		httpx.WriteError(w, httpx.ValidationError("Invalid key material", nil))
 	default:

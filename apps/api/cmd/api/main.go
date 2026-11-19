@@ -17,6 +17,8 @@ import (
 	"github.com/nova/nova/apps/api/internal/auth"
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/db"
+	"github.com/nova/nova/apps/api/internal/devices"
+	"github.com/nova/nova/apps/api/internal/keys"
 	"github.com/nova/nova/apps/api/internal/middleware"
 	"github.com/nova/nova/apps/api/internal/users"
 )
@@ -57,8 +59,13 @@ func run() error {
 
 	identity := auth.NewService(database, rdb, cfg, logger)
 	profiles := users.NewService(database, identity)
+	deviceEvents := devices.OutboxHook{DB: database, Logger: logger}
+	deviceService := devices.NewService(database, deviceEvents, identity)
+	keyService := keys.NewService(database)
 	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
-		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth))
+		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth),
+		devices.NewHandler(deviceService, identity.RequireAuth),
+		keys.NewHandler(keyService, identity.RequireAuth))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,
