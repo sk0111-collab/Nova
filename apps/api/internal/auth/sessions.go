@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -200,6 +201,147 @@ func (s *Service) SessionActive(ctx context.Context, sessionID string) (bool, er
 		s.cacheSession(ctx, id)
 	}
 	return active, nil
+}
+
+// SessionView is one entry of GET /auth/sessions (Section 8.1). IP addresses
+// are masked before they leave the server.
+type SessionView struct {
+	ID         string    `json:"id"`
+	Client     string    `json:"client"`
+	UserAgent  string    `json:"user_agent"`
+	IPMasked   string    `json:"ip_masked"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastUsedAt time.Time `json:"last_used_at"`
+	Current    bool      `json:"current"`
+}
+
+// ListSessions returns every active session belonging to the caller. Revoked
+// and expired sessions are omitted; current flags the session behind the
+// request's access token.
+func (s *Service) ListSessions(ctx context.Context, userID, currentSessionID string) ([]SessionView, error) {
+	id, ok := parseUserID(userID)
+	if !ok {
+		return nil, ErrInvalidAccessToken
+	}
+	current, _ := parseSessionID(currentSessionID)
+
+	rows, err := s.DB.Pool.Query(ctx, `
+		SELECT id, client, user_agent, host(ip), created_at, last_used_at
+		FROM sessions
+		WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+		ORDER BY created_at DESC, id DESC`, id)
+	if err != nil {
+		return nil, fmt.Errorf("list sessions: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]SessionView, 0)
+	for rows.Next() {
+		var (
+			sessionID  uuid.UUID
+			view       SessionView
+			userAgent  *string
+			rawIP      *string
+			createdAt  time.Time
+			lastUsedAt time.Time
+		)
+		if err := rows.Scan(&sessionID, &view.Client, &userAgent, &rawIP, &createdAt, &lastUsedAt); err != nil {
+			return nil, fmt.Errorf("scan session: %w", err)
+		}
+		view.ID = sessionID.String()
+		view.CreatedAt = createdAt
+		view.LastUsedAt = lastUsedAt
+		view.Current = sessionID == current
+		if userAgent != nil {
+			view.UserAgent = *userAgent
+		}
+		if rawIP != nil {
+			view.IPMasked = maskIP(*rawIP)
+		}
+		items = append(items, view)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate sessions: %w", err)
+	}
+	return items, nil
+}
+
+// RevokeSession revokes a single session owned by the caller. Any other
+// user's session (or an unknown/malformed id) is reported as not found so its
+// existence cannot be probed (Section 9.3).
+func (s *Service) RevokeSession(ctx context.Context, userID, sessionID string) error {
+	userUUID, ok := parseUserID(userID)
+	if !ok {
+		return ErrSessionNotFound
+	}
+	target, ok := parseSessionID(sessionID)
+	if !ok {
+		return ErrSessionNotFound
+	}
+	tag, err := s.DB.Pool.Exec(ctx, `
+		UPDATE sessions SET revoked_at = now()
+		WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`, target, userUUID)
+	if err != nil {
+		return fmt.Errorf("revoke session: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrSessionNotFound
+	}
+	s.evictSessionCache(ctx, target)
+	// Device teardown is handled by the devices package in P3.
+	return nil
+}
+
+// VerifyUserPassword confirms the confirmation password used by account
+// deletion. A missing identity still runs a dummy verify for timing parity.
+func (s *Service) VerifyUserPassword(ctx context.Context, userID, password string) error {
+	id, ok := parseUserID(userID)
+	if !ok {
+		return ErrInvalidCredentials
+	}
+	var hash string
+	err := s.DB.Pool.QueryRow(ctx, `SELECT password_hash FROM user_credentials WHERE user_id = $1`, id).Scan(&hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		DummyVerifyPassword()
+		return ErrInvalidCredentials
+	}
+	if err != nil {
+		return fmt.Errorf("load credentials: %w", err)
+	}
+	if !VerifyPassword(hash, password) {
+		return ErrInvalidCredentials
+	}
+	return nil
+}
+
+// RevokeAllUserSessions tears down every session for a user. It is used by
+// account deletion so existing access tokens stop working immediately.
+func (s *Service) RevokeAllUserSessions(ctx context.Context, userID string) error {
+	id, ok := parseUserID(userID)
+	if !ok {
+		return ErrInvalidAccessToken
+	}
+	return s.revokeUserSessions(ctx, id, nil)
+}
+
+// maskIP removes host bits: /24 for IPv4 and /48 for IPv6. Returning a network
+// prefix keeps session lists useful without exposing a full address.
+func maskIP(raw string) string {
+	raw = strings.TrimSpace(raw)
+	addr, err := netip.ParseAddr(raw)
+	if err != nil {
+		// inet columns may render with a host prefix (e.g. 192.0.2.1/32).
+		prefix, prefixErr := netip.ParsePrefix(raw)
+		if prefixErr != nil {
+			return ""
+		}
+		addr = prefix.Addr()
+	}
+	bits := 48
+	if addr.Is4() {
+		bits = 24
+	}
+	return netip.PrefixFrom(addr, bits).Masked().String()
 }
 
 func (s *Service) cacheSession(ctx context.Context, sessionID uuid.UUID) {

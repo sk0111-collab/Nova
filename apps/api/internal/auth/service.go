@@ -27,6 +27,7 @@ var (
 	ErrEmailUnverified     = errors.New("email is not verified")
 	ErrInvalidRefreshToken = errors.New("invalid refresh token")
 	ErrSessionRevoked      = errors.New("session has been revoked")
+	ErrSessionNotFound     = errors.New("session not found")
 )
 
 // Service owns the state used by the identity endpoints.

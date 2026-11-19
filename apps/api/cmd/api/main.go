@@ -56,7 +56,7 @@ func run() error {
 	defer func() { _ = rdb.Close() }()
 
 	identity := auth.NewService(database, rdb, cfg, logger)
-	profiles := users.NewService(database)
+	profiles := users.NewService(database, identity)
 	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
 		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth))
 	server := &http.Server{

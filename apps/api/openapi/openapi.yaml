@@ -221,6 +221,56 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/auth/sessions:
+    get:
+      summary: List the caller's active sessions
+      description: IP addresses are masked to a /24 (IPv4) or /48 (IPv6) network prefix.
+      operationId: listSessions
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+      responses:
+        "200":
+          description: Active sessions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionList"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/auth/sessions/{sessionId}:
+    delete:
+      summary: Revoke one of the caller's sessions
+      description: Revoking the current session also invalidates its access token. A session not owned by the caller returns 404.
+      operationId: revokeSession
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/NovaClient"
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Session revoked
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Session not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /v1/auth/password/forgot:
     post:
       summary: Request a password-reset email
@@ -631,6 +681,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+    delete:
+      summary: Soft-delete the caller's account
+      description: Requires the account password. All sessions are revoked; a worker hard-deletes the account after 30 days.
+      operationId: deleteMe
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+      responses:
+        "202":
+          description: Account scheduled for deletion
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          description: Invalid password or revoked session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Account is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
 components:
   securitySchemes:
@@ -833,3 +916,37 @@ components:
           enum: [true]
         mfa_ticket:
           type: string
+
+    Session:
+      type: object
+      required: [id, client, user_agent, ip_masked, created_at, last_used_at, current]
+      properties:
+        id:
+          type: string
+          format: uuid
+        client:
+          type: string
+          enum: [web, ios, android]
+        user_agent:
+          type: string
+        ip_masked:
+          type: string
+          description: IP address masked to a /24 (IPv4) or /48 (IPv6) network prefix.
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+          description: True for the session used to make this request.
+
+    SessionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Session"

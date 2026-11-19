@@ -34,6 +34,7 @@ func NewHandler(service *Service, requireAuth func(http.Handler) http.Handler) h
 		r.Use(service.requireActive)
 		r.Get("/me", h.getMe)
 		r.Patch("/me", h.patchMe)
+		r.Delete("/me", h.deleteMe)
 	})
 	return r
 }
@@ -102,6 +103,38 @@ func (h *Handler) patchMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, profile)
+}
+
+func (h *Handler) deleteMe(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Password string `json:"password" validate:"required"`
+	}
+	if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := requestValidator.Struct(&req); err != nil {
+		httpx.WriteError(w, httpx.ValidationError("Invalid deletion request", validationDetails(err)))
+		return
+	}
+	if err := h.service.DeleteMe(r.Context(), authUserID(r), req.Password); err != nil {
+		if errors.Is(err, ErrInvalidPassword) {
+			httpx.WriteError(w, httpx.UnauthorizedError("Invalid password"))
+			return
+		}
+		writeServiceError(w, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     "nova_rt",
+		Value:    "",
+		Path:     "/v1/auth",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteStrictMode,
+	})
+	httpx.WriteJSON(w, http.StatusAccepted, nil)
 }
 
 func authUserID(r *http.Request) string {

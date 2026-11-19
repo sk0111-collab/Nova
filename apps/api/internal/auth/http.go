@@ -36,6 +36,8 @@ func NewHandler(service *Service) http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(h.service.RequireAuth)
 		r.Post("/logout", h.logout)
+		r.Get("/sessions", h.listSessions)
+		r.Delete("/sessions/{id}", h.revokeSession)
 		r.Post("/password/change", h.passwordChange)
 		r.Post("/mfa/totp/setup", h.mfaTOTPSetup)
 		r.Post("/mfa/totp/confirm", h.mfaTOTPConfirm)
@@ -203,6 +205,56 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	clearRefreshCookie(w)
+	httpx.WriteJSON(w, http.StatusNoContent, nil)
+}
+
+func (h *Handler) listSessions(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, httpx.UnauthorizedError("Authentication required"))
+		return
+	}
+	sessionID, _ := SessionIDFromContext(r.Context())
+	items, err := h.service.ListSessions(r.Context(), userID, sessionID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) revokeSession(w http.ResponseWriter, r *http.Request) {
+	if err := clientKind(r); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, httpx.UnauthorizedError("Authentication required"))
+		return
+	}
+	target := chi.URLParam(r, "id")
+	if err := h.service.RevokeSession(r.Context(), userID, target); err != nil {
+		if errors.Is(err, ErrSessionNotFound) {
+			httpx.WriteError(w, httpx.NotFoundError("Session not found"))
+			return
+		}
+		httpx.WriteError(w, err)
+		return
+	}
+	current, _ := SessionIDFromContext(r.Context())
+	if target == current && clientKindValue(r) == "web" {
+		clearRefreshCookie(w)
+	}
+	httpx.WriteJSON(w, http.StatusNoContent, nil)
+}
+
+func clearRefreshCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     "nova_rt",
 		Value:    "",
@@ -212,7 +264,6 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 		Secure:   true,
 		SameSite: http.SameSiteStrictMode,
 	})
-	httpx.WriteJSON(w, http.StatusNoContent, nil)
 }
 
 // writeTokenPair serializes tokens. Web clients receive the refresh token only

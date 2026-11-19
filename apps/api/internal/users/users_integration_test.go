@@ -64,7 +64,7 @@ func TestGetAndPatchMe(t *testing.T) {
 	defer func() { _ = rdb.Close() }()
 
 	identity := auth.NewService(database, rdb, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	profiles := users.NewService(database)
+	profiles := users.NewService(database, identity)
 	router := chi.NewRouter()
 	router.Mount("/v1/auth", auth.NewHandler(identity))
 	router.Mount("/v1/users", users.NewHandler(profiles, identity.RequireAuth))

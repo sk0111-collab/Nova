@@ -11,11 +11,23 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/nova/nova/apps/api/internal/auth"
 	"github.com/nova/nova/apps/api/internal/db"
 )
 
-// ErrUserNotFound is returned when the authenticated account no longer exists.
-var ErrUserNotFound = errors.New("user not found")
+var (
+	// ErrUserNotFound is returned when the authenticated account no longer exists.
+	ErrUserNotFound = errors.New("user not found")
+	// ErrInvalidPassword is returned when the deletion confirmation password
+	// does not match the stored hash.
+	ErrInvalidPassword = auth.ErrInvalidCredentials
+)
+
+// Identity is the subset of the auth service needed for account deletion.
+type Identity interface {
+	VerifyUserPassword(ctx context.Context, userID, password string) error
+	RevokeAllUserSessions(ctx context.Context, userID string) error
+}
 
 // Patch is the set of allowed profile updates. Nil fields are left unchanged.
 type Patch struct {
@@ -49,12 +61,13 @@ type ProfileCounts struct {
 
 // Service owns profile reads and updates.
 type Service struct {
-	DB *db.DB
+	DB       *db.DB
+	identity Identity
 }
 
 // NewService constructs a users service.
-func NewService(database *db.DB) *Service {
-	return &Service{DB: database}
+func NewService(database *db.DB, identity Identity) *Service {
+	return &Service{DB: database, identity: identity}
 }
 
 // Active reports whether the user may use endpoints marked "S" in Section 8.
@@ -72,6 +85,38 @@ func (s *Service) Active(ctx context.Context, userID string) (bool, error) {
 		return false, fmt.Errorf("check user status: %w", err)
 	}
 	return active, nil
+}
+
+// DeleteMe verifies the confirmation password, marks the account deleted, and
+// revokes every session. The account_purge worker hard-deletes the row (and its
+// cascaded data) after 30 days (Sections 8.2 and 13).
+func (s *Service) DeleteMe(ctx context.Context, userID, password string) error {
+	id, ok := parseUserID(userID)
+	if !ok {
+		return ErrUserNotFound
+	}
+	if err := s.identity.VerifyUserPassword(ctx, id.String(), password); err != nil {
+		return err
+	}
+	if err := s.DB.WithTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE users
+			SET status = 'deleted', deleted_at = now(), updated_at = now()
+			WHERE id = $1 AND status <> 'deleted'`, id)
+		if err != nil {
+			return fmt.Errorf("soft delete user: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrUserNotFound
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	// Session revocation evicts the Redis cache and publishes session_revoked,
+	// so existing access tokens are rejected immediately. Device teardown is
+	// added with the devices package in P3.
+	return s.identity.RevokeAllUserSessions(ctx, id.String())
 }
 
 // GetMe loads the caller's own profile, settings, and counters.
