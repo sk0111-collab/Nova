@@ -20,6 +20,9 @@ const (
 	MaxStoredPreKeys  = 500
 	maxKeyBytes       = 4096
 	maxSigBytes       = 512
+	// LowPreKeyThreshold is the one-time-prekey count below which a device is
+	// notified to replenish its supply (Section 10.2 prekeys_low frame).
+	LowPreKeyThreshold = 20
 )
 
 // Errors translated to public HTTP responses by the handler.
@@ -44,14 +47,36 @@ type SignedPreKey struct {
 	Signature []byte
 }
 
+// PreKeyHook notifies the realtime layer when a device's one-time prekey
+// supply runs low after a bundle consumption.
+type PreKeyHook interface {
+	PreKeysLow(ctx context.Context, deviceID string, count int) error
+}
+
+// NoopPreKeyHook discards prekey notifications.
+type NoopPreKeyHook struct{}
+
+// PreKeysLow implements PreKeyHook.
+func (NoopPreKeyHook) PreKeysLow(context.Context, string, int) error { return nil }
+
 // Service owns key-storage operations.
 type Service struct {
-	DB *db.DB
+	DB      *db.DB
+	preKeys PreKeyHook
 }
 
 // NewService constructs a keys service.
 func NewService(database *db.DB) *Service {
-	return &Service{DB: database}
+	return &Service{DB: database, preKeys: NoopPreKeyHook{}}
+}
+
+// SetPreKeyHook installs the hook notified when a device's one-time prekeys
+// run low.
+func (s *Service) SetPreKeyHook(hook PreKeyHook) {
+	if hook == nil {
+		hook = NoopPreKeyHook{}
+	}
+	s.preKeys = hook
 }
 
 // UpdateSignedPreKey replaces the caller device's signed prekey.
@@ -194,6 +219,11 @@ func (s *Service) Bundles(ctx context.Context, callerUserID, targetUserID string
 	}
 
 	response := &BundleResponse{UserID: target.String(), Devices: make([]DeviceBundle, 0)}
+	type lowPreKeys struct {
+		deviceID string
+		count    int
+	}
+	lowDevices := make([]lowPreKeys, 0)
 	err = s.DB.WithTx(ctx, func(tx pgx.Tx) error {
 		// Collect the devices and close the result set before running any
 		// nested queries: a pgx transaction has a single connection, so Query
@@ -261,12 +291,26 @@ func (s *Service) Bundles(ctx context.Context, callerUserID, targetUserID string
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("consume one-time prekey: %w", err)
 			}
+			// A device with fewer than the threshold of remaining one-time
+			// prekeys is notified to replenish after the batch commits.
+			var remaining int
+			if err := tx.QueryRow(ctx,
+				`SELECT count(*) FROM one_time_prekeys WHERE device_id = $1`, device.id).
+				Scan(&remaining); err != nil {
+				return fmt.Errorf("count remaining one-time prekeys: %w", err)
+			}
+			if remaining < LowPreKeyThreshold {
+				lowDevices = append(lowDevices, lowPreKeys{deviceID: device.id.String(), count: remaining})
+			}
 			response.Devices = append(response.Devices, bundle)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	for _, low := range lowDevices {
+		_ = s.preKeys.PreKeysLow(ctx, low.deviceID, low.count)
 	}
 	return response, nil
 }

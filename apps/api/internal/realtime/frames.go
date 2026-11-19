@@ -49,6 +49,13 @@ type receiptFrame struct {
 	At             string `json:"at"`
 }
 
+// prekeysLowFrame tells a device its one-time prekey supply is low. Count is
+// always present, including zero (Section 10.2).
+type prekeysLowFrame struct {
+	Type  string `json:"type"`
+	Count int    `json:"count"`
+}
+
 // simpleFrame carries the remaining one-field server frames.
 type simpleFrame struct {
 	Type           string          `json:"type"`

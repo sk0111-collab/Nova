@@ -63,8 +63,10 @@ func run() error {
 	profiles := users.NewService(database, identity)
 	deviceEvents := devices.OutboxHook{DB: database, Logger: logger}
 	deviceService := devices.NewService(database, deviceEvents, identity)
-	keyService := keys.NewService(database)
 	realtimeServer := realtime.NewServer(database, rdb, logger, []string{cfg.WebOrigin, cfg.AdminOrigin})
+	keyService := keys.NewService(database)
+	// A device whose one-time prekeys run low is notified over its own socket.
+	keyService.SetPreKeyHook(realtimeServer)
 	if err := realtimeServer.Start(ctx); err != nil {
 		return fmt.Errorf("start realtime pub/sub: %w", err)
 	}

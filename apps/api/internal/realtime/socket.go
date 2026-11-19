@@ -322,6 +322,14 @@ func (s *Server) ReceiptChanged(ctx context.Context, event messaging.ReceiptEven
 	return PublishFrameToDevices(ctx, s.DB, s.Redis, senderID.String(), "", receipt)
 }
 
+// PreKeysLow implements keys.PreKeyHook. It notifies a device that its
+// one-time prekey supply has dropped below the threshold so it can replenish
+// (Section 10.2). The frame is routed only to that device's own channel.
+func (s *Server) PreKeysLow(ctx context.Context, deviceID string, count int) error {
+	low := frame(prekeysLowFrame{Type: framePrekeysLow, Count: count})
+	return s.PublishFrame(ctx, deviceID, low)
+}
+
 const presencePrefix = "presence:"
 
 func (s *Server) touchPresence(ctx context.Context, userID string) {

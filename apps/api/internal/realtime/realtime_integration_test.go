@@ -26,6 +26,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/db"
 	"github.com/nova/nova/apps/api/internal/devices"
 	"github.com/nova/nova/apps/api/internal/jobs"
+	"github.com/nova/nova/apps/api/internal/keys"
 	"github.com/nova/nova/apps/api/internal/messaging"
 	"github.com/nova/nova/apps/api/internal/realtime"
 )
@@ -71,10 +72,13 @@ func newTestEnv(t *testing.T) *testEnv {
 	t.Cleanup(server.Stop)
 	messagingService := messaging.NewService(database, server)
 	messagingService.SetReceiptHook(server)
+	keyService := keys.NewService(database)
+	keyService.SetPreKeyHook(server)
 
 	router := chi.NewRouter()
 	router.Mount("/v1/auth", auth.NewHandler(identity))
 	router.Mount("/v1/devices", devices.NewHandler(deviceService, identity.RequireAuth))
+	router.Mount("/v1/keys", keys.NewHandler(keyService, identity.RequireAuth))
 	router.Mount("/v1/conversations", messaging.NewHandler(messagingService, identity.RequireAuth))
 	router.Mount("/v1/messages", messaging.NewMessagesHandler(messagingService, identity.RequireAuth))
 	router.Mount("/v1/realtime", server.NewHandler(identity.RequireAuth))

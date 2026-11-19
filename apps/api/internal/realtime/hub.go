@@ -8,6 +8,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/nova/nova/apps/api/internal/db"
+	"github.com/nova/nova/apps/api/internal/keys"
 	"github.com/nova/nova/apps/api/internal/messaging"
 )
 
@@ -23,10 +24,12 @@ const (
 // so the client reconnects and drains from the database (Section 10.4).
 const sendBuffer = 256
 
-// Server satisfies the messaging hooks for immediate realtime delivery.
+// Server satisfies the messaging and keys hooks for immediate realtime
+// delivery.
 var (
 	_ messaging.EnvelopeHook = (*Server)(nil)
 	_ messaging.ReceiptHook  = (*Server)(nil)
+	_ keys.PreKeyHook        = (*Server)(nil)
 )
 
 // connection is one authenticated WebSocket bound to a single device.
