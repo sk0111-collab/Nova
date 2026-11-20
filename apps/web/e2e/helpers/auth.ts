@@ -27,13 +27,30 @@ export function uniqueAccount(prefix = 'e2e'): TestAccount {
 export async function waitForHydration(page: Page): Promise<void> {
   await page.locator('body[data-hydrated="true"]').waitFor({ state: 'attached' });
   await page.waitForFunction(() => {
-    const input = document.querySelector('input');
-    if (input === null) {
-      return true;
+    const reactProps = (element: Element): Record<string, unknown> | null => {
+      for (const key of Object.keys(element)) {
+        if (key.startsWith('__reactProps$')) {
+          return element[key as keyof Element] as unknown as Record<string, unknown>;
+        }
+      }
+      return null;
+    };
+
+    // The body marker is set by Providers before route-level form chunks finish
+    // hydrating. Waiting for the input alone still let submit handlers miss the
+    // first click on cold dev-server compiles, so require the form handler too.
+    const form = document.querySelector('form');
+    if (form !== null) {
+      const props = reactProps(form);
+      if (props === null || typeof props.onSubmit !== 'function') {
+        return false;
+      }
     }
-    return Object.keys(input).some(
-      (key) => key.startsWith('__reactProps$') || key.startsWith('__reactFiber$'),
-    );
+    const input = document.querySelector('input');
+    if (input !== null && reactProps(input) === null) {
+      return false;
+    }
+    return true;
   });
 }
 
@@ -57,12 +74,17 @@ export async function registerAndVerify(page: Page, account: TestAccount): Promi
   await expect(page.getByText('Your email is verified. You can now sign in.')).toBeVisible();
 }
 
-export async function login(page: Page, account: TestAccount): Promise<void> {
+/** Signs in without asserting the conversation-list state. */
+export async function signIn(page: Page, account: TestAccount): Promise<void> {
   await gotoAndHydrate(page, '/login');
   await page.getByLabel('Email or username').fill(account.email);
   await page.getByLabel('Password', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/app\/chats/);
+}
+
+export async function login(page: Page, account: TestAccount): Promise<void> {
+  await signIn(page, account);
   await expect(page.getByRole('heading', { name: 'No conversations yet' })).toBeVisible();
 }
 

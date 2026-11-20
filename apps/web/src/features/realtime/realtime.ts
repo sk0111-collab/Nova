@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import { useSession } from '@/features/auth/session';
-import { persistIncomingEnvelope } from '@/lib/db/messages';
+import { applyReceipt } from '@/lib/db/messages';
 import { IndexedDbDedupeStore } from '@/lib/ws/dedupe';
 import { RealtimeManager, type ConnectionState, type RealtimeHandlers } from '@/lib/ws/manager';
+import { emitChatEvent } from '@/features/chat/events';
+import { receiveEnvelope } from '@/features/chat/receive';
 
 interface RealtimeState {
   state: ConnectionState;
@@ -18,16 +20,16 @@ export function startRealtime(deviceId: string): void {
     return;
   }
   const handlers: RealtimeHandlers = {
-    onEnvelope: (frame) =>
-      persistIncomingEnvelope({
-        messageId: frame.message_id,
-        conversationId: frame.conversation_id,
-        senderUserId: frame.sender_user_id,
-        senderDeviceId: frame.sender_device_id,
-        envelopeType: frame.envelope_type,
-        ciphertext: frame.ciphertext,
-        createdAt: frame.created_at,
-      }),
+    onEnvelope: (frame) => receiveEnvelope(frame, deviceId),
+    onReceipt: (frame) => {
+      void applyReceipt(frame.conversation_id, frame.message_id, frame.kind).then(() => {
+        emitChatEvent({
+          kind: 'receipt',
+          conversationId: frame.conversation_id,
+          messageId: frame.message_id,
+        });
+      });
+    },
     onStateChange: (state) => useRealtime.setState({ state }),
     onSessionRevoked: () => {
       stopRealtime();

@@ -114,7 +114,13 @@ export interface BundlesResponse {
   devices: DeviceBundle[];
 }
 
-export type ConversationMember = PublicUser;
+/** Wire shape returned by the API (Section 8.6 / OpenAPI ConversationMember). */
+export interface ConversationMember {
+  user_id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+}
 
 export interface Conversation {
   id: string;
