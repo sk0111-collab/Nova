@@ -2,6 +2,7 @@ import {
   ApiError,
   isLoginSuccess,
   type LoginResult,
+  type LoginSuccess,
   type SessionUser,
   type User,
 } from '@nova/api-client';
@@ -18,6 +19,7 @@ interface SessionState {
   error: string | null;
   bootstrap(): Promise<void>;
   login(identifier: string, password: string): Promise<LoginResult>;
+  completeLogin(result: LoginSuccess): void;
   mfaVerify(code: string): Promise<boolean>;
   logout(): Promise<void>;
   clearError(): void;
@@ -63,6 +65,11 @@ export const useSession = create<SessionState>((set) => ({
       set({ error: messageOf(err, 'Unable to sign in. Please try again.') });
       throw err;
     }
+  },
+
+  completeLogin: (result: LoginSuccess) => {
+    sessionApi.setAccessToken(result.access_token);
+    set({ user: result.user, status: 'authenticated', mfaTicket: null, error: null });
   },
 
   mfaVerify: async (code: string) => {

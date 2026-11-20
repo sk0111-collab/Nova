@@ -152,7 +152,11 @@ export async function storeIncomingMessage(input: {
 /**
  * Inserts a local-only system message (new device, identity change). It has no
  * server counterpart, so a deterministic id keeps repeat observations from
- * duplicating it (Section 11.8).
+ * duplicating it (Section 11.8). The same device can be observed from several
+ * paths (receive with a server timestamp, send/info with a local one) and those
+ * observations can race, so the id must not include `occurredAt` — otherwise
+ * each path writes a separate row for the same event. `occurredAt` is kept on
+ * the record for display/sorting only.
  */
 export async function storeSystemMessage(input: {
   conversationId: string;
@@ -163,7 +167,7 @@ export async function storeSystemMessage(input: {
 }): Promise<void> {
   const db = await getMessagesDb();
   const record: LocalMessage = {
-    id: `system:${input.conversationId}:${input.senderDeviceId}:${input.occurredAt}`,
+    id: `system:${input.conversationId}:${input.senderDeviceId}`,
     serverMessageId: null,
     conversationId: input.conversationId,
     senderUserId: input.senderUserId,

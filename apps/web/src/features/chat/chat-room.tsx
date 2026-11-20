@@ -239,6 +239,9 @@ export function ChatRoom({ conversationId }: { conversationId: string }) {
         <strong>Nova</strong>
         <div className="chat-topbar-right">
           <span style={{ color: 'var(--muted)' }}>{user?.display_name ?? user?.username}</span>
+          <Link href="/app/settings/security" className="settings-link" aria-label="Settings">
+            Settings
+          </Link>
           <button className="btn btn-secondary" onClick={onSignOut}>
             Sign out
           </button>

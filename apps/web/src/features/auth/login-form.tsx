@@ -4,18 +4,22 @@ import { isLoginSuccess } from '@nova/api-client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
+import { api } from '@/lib/api/client';
+import { getPasskey, webAuthnAvailable } from '@/features/settings/webauthn';
 import { AuthCard, FieldError } from './auth-ui';
 import { loginSchema, mfaSchema } from './schemas';
 import { useSession } from './session';
 
 export function LoginForm() {
   const router = useRouter();
-  const { login, mfaVerify, error, mfaTicket, clearError } = useSession();
+  const { login, completeLogin, mfaVerify, error, mfaTicket, clearError } = useSession();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,6 +57,26 @@ export function LoginForm() {
     setBusy(false);
     if (ok) {
       router.push('/app/chats');
+    }
+  }
+
+  async function onPasskeyLogin(): Promise<void> {
+    setPasskeyError(null);
+    if (!webAuthnAvailable()) {
+      setPasskeyError('Passkeys are not available in this browser.');
+      return;
+    }
+    setPasskeyBusy(true);
+    try {
+      const { options, session_ref: sessionRef } = await api.passkeyLoginBegin();
+      const assertion = await getPasskey(options);
+      const result = await api.passkeyLoginFinish(sessionRef, assertion);
+      completeLogin(result);
+      router.push('/app/chats');
+    } catch (err) {
+      setPasskeyError(err instanceof Error ? err.message : 'Passkey sign-in failed.');
+    } finally {
+      setPasskeyBusy(false);
     }
   }
 
@@ -137,6 +161,22 @@ export function LoginForm() {
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
+      <div className="passkey-login">
+        <button
+          className="btn btn-secondary"
+          type="button"
+          style={{ width: '100%' }}
+          disabled={busy || passkeyBusy}
+          onClick={() => void onPasskeyLogin()}
+        >
+          {passkeyBusy ? 'Waiting for passkey…' : 'Use a passkey'}
+        </button>
+        {passkeyError !== null ? (
+          <p className="form-error" role="alert">
+            {passkeyError}
+          </p>
+        ) : null}
+      </div>
       <p style={{ marginBottom: 0 }}>
         <Link href="/forgot-password">Forgot your password?</Link>
       </p>

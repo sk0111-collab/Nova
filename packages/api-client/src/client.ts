@@ -18,7 +18,12 @@ import type {
   Session,
   SignedPreKey,
   TokenPair,
+  TotpConfirmResult,
+  TotpSetup,
   User,
+  WebAuthnCredentialJSON,
+  WebAuthnLoginBeginResult,
+  WebAuthnRegisterOptions,
 } from './types';
 
 /** Supplies the in-memory access token and performs silent refresh (Section 12.2). */
@@ -186,11 +191,11 @@ export class ApiClient {
     });
   }
 
-  mfaTotpSetup(): Promise<{ otpauth_uri: string; secret: string }> {
+  mfaTotpSetup(): Promise<TotpSetup> {
     return this.request('/auth/mfa/totp/setup', { method: 'POST', auth: true, body: {} });
   }
 
-  mfaTotpConfirm(code: string): Promise<{ recovery_codes: string[] }> {
+  mfaTotpConfirm(code: string): Promise<TotpConfirmResult> {
     return this.request('/auth/mfa/totp/confirm', { method: 'POST', auth: true, body: { code } });
   }
 
@@ -199,6 +204,41 @@ export class ApiClient {
       method: 'POST',
       auth: true,
       body: { password, code },
+    });
+  }
+
+  passkeyRegisterBegin(): Promise<WebAuthnRegisterOptions> {
+    return this.request('/auth/passkeys/register/begin', {
+      method: 'POST',
+      auth: true,
+      body: {},
+    });
+  }
+
+  /** `name` is a top-level ceremony field; the rest is the WebAuthn response. */
+  passkeyRegisterFinish(input: {
+    name: string;
+    credential: WebAuthnCredentialJSON;
+  }): Promise<{ id: string }> {
+    const { name, credential } = input;
+    return this.request('/auth/passkeys/register/finish', {
+      method: 'POST',
+      auth: true,
+      body: { name, ...credential },
+    });
+  }
+
+  passkeyLoginBegin(identifier?: string): Promise<WebAuthnLoginBeginResult> {
+    return this.request('/auth/passkeys/login/begin', {
+      method: 'POST',
+      body: identifier === undefined ? {} : { identifier },
+    });
+  }
+
+  passkeyLoginFinish(sessionRef: string, assertion: WebAuthnCredentialJSON): Promise<LoginSuccess> {
+    return this.request('/auth/passkeys/login/finish', {
+      method: 'POST',
+      body: { session_ref: sessionRef, assertion },
     });
   }
 

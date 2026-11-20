@@ -410,3 +410,149 @@ button {
   gap: var(--space-3);
   margin-top: var(--space-2);
 }
+
+/* ---- Settings (P5-T9) ---- */
+
+.settings-link {
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.passkey-login {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.settings-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-nav a {
+  text-decoration: none;
+}
+
+.settings-nav .btn {
+  margin-left: auto;
+  min-height: 36px;
+  padding: var(--space-2) var(--space-4);
+}
+
+.settings-page {
+  width: min(860px, 100%);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.settings-lede,
+.settings-hint {
+  color: var(--muted);
+  margin-top: 0;
+}
+
+.settings-status {
+  color: var(--success);
+  border: 1px solid var(--success);
+  border-radius: var(--radius-control);
+  padding: var(--space-3);
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.settings-card h2,
+.settings-card h3 {
+  margin: 0;
+}
+
+.settings-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.settings-row-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-row-main code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.settings-row-main p {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0;
+}
+
+.settings-badge {
+  align-self: flex-start;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 12px;
+}
+
+.settings-code {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: var(--space-3);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.totp-setup,
+.recovery-codes,
+.totp-disable {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.totp-setup .safety-qr,
+.recovery-codes {
+  background: var(--surface);
+}
+
+.recovery-codes ul {
+  columns: 2;
+  padding-left: var(--space-5);
+  margin: 0;
+}
+
+.recovery-codes code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}

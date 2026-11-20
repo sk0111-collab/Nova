@@ -161,3 +161,63 @@ export interface RealtimeTicket {
   ticket: string;
   expires_in: number;
 }
+
+/** JSON-shaped WebAuthn options returned by the API (Section 8.1). */
+export interface WebAuthnCreationOptionsJSON {
+  challenge: string;
+  rp: { name: string; id?: string };
+  user: { id: string; name: string; displayName: string };
+  pubKeyCredParams: { type: 'public-key'; alg: number }[];
+  timeout?: number;
+  attestation?: string;
+  authenticatorSelection?: Record<string, unknown>;
+  excludeCredentials?: { type: 'public-key'; id: string; transports?: string[] }[];
+  extensions?: Record<string, unknown>;
+}
+
+export interface WebAuthnRequestOptionsJSON {
+  challenge: string;
+  rpId?: string;
+  timeout?: number;
+  userVerification?: string;
+  allowCredentials?: { type: 'public-key'; id: string; transports?: string[] }[];
+  extensions?: Record<string, unknown>;
+}
+
+/** go-webauthn may return options bare or under a `publicKey` wrapper. */
+export type WebAuthnRegisterOptions =
+  WebAuthnCreationOptionsJSON | { publicKey: WebAuthnCreationOptionsJSON };
+
+export type WebAuthnLoginOptions =
+  WebAuthnRequestOptionsJSON | { publicKey: WebAuthnRequestOptionsJSON };
+
+/** Base64url-encoded credential produced by `navigator.credentials`. */
+export interface WebAuthnCredentialJSON {
+  id: string;
+  rawId: string;
+  type: 'public-key';
+  response: {
+    clientDataJSON: string;
+    attestationObject?: string;
+    authenticatorData?: string;
+    signature?: string;
+    userHandle?: string | null;
+    transports?: string[];
+  };
+  authenticatorAttachment?: string | null;
+  clientExtensionResults?: Record<string, unknown>;
+}
+
+export interface WebAuthnLoginBeginResult {
+  options: WebAuthnLoginOptions;
+  session_ref: string;
+}
+
+export interface TotpSetup {
+  otpauth_uri: string;
+  secret: string;
+}
+
+export interface TotpConfirmResult {
+  recovery_codes: string[];
+}

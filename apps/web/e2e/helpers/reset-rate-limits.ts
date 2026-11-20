@@ -69,6 +69,9 @@ async function warmAppRoutes(): Promise<void> {
     '/app/chats',
     '/app/chats/00000000-0000-0000-0000-000000000000',
     '/app/chats/00000000-0000-0000-0000-000000000000/info',
+    '/app/settings',
+    '/app/settings/security',
+    '/app/settings/devices',
   ];
   for (const route of paths) {
     try {

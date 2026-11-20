@@ -156,7 +156,15 @@ test('offline recipient reconnects and drains the pending message exactly once',
 
     // Reopening B in the same context proves nothing arrived while offline.
     pageB = await contextB.newPage();
+    // Let bootstrap's silent refresh finish before navigating again. Refresh
+    // rotates the cookie server-side, so navigating mid-flight can abort the
+    // response carrying the new cookie and strand the browser with a revoked
+    // token (which then redirects to /login instead of restoring the session).
+    const refreshed = pageB.waitForResponse((response) =>
+      response.url().includes('/v1/auth/refresh'),
+    );
     await gotoAndHydrate(pageB, '/login');
+    await refreshed;
     expect(await localMessageCount(pageB, conversationId, offlineGreeting)).toBe(0);
 
     // Reconnect with the existing refresh cookie: signing in again would bind a

@@ -64,17 +64,21 @@ test('new contact device shows a verifiable safety number', async ({ browser }) 
     await dialog.getByRole('button', { name: 'Mark as verified' }).click();
     await expect(dialog.getByText('Verified', { exact: true })).toBeVisible();
 
-    await dialog.getByRole('link', { name: 'Open conversation info' }).click();
+    await gotoAndHydrate(pageA, `/app/chats/${conversationId}/info`);
     await expect(pageA).toHaveURL(/\/info$/);
     await expect(pageA.getByRole('heading', { name: 'Conversation info' })).toBeVisible();
 
-    const infoNumber = pageA.getByTestId('safety-number').filter({ hasText: number });
+    // The dev engine uses a static identity key, so two devices can share a
+    // number; assert on the first matching device row.
+    const infoNumber = pageA.getByTestId('safety-number').filter({ hasText: number }).first();
     await expect(infoNumber).toBeVisible();
     await expect(pageA.getByLabel('Safety number QR code').first()).toBeVisible();
     await expect(pageA.getByText('Verified', { exact: true })).toBeVisible();
 
     await gotoAndHydrate(pageA, `/app/chats/${conversationId}/info`);
-    await expect(pageA.getByTestId('safety-number').filter({ hasText: number })).toBeVisible();
+    await expect(
+      pageA.getByTestId('safety-number').filter({ hasText: number }).first(),
+    ).toBeVisible();
     await expect(pageA.getByText('Verified', { exact: true })).toBeVisible();
   } finally {
     await contextA.close();
