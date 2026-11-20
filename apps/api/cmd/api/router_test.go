@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nova/nova/apps/api/internal/auth"
 	"github.com/nova/nova/apps/api/internal/config"
 )
 
@@ -97,5 +98,42 @@ func assertCheck(t *testing.T, body []byte, name, want string) {
 	}
 	if parsed.Checks[name] != want {
 		t.Fatalf("checks = %#v", parsed.Checks)
+	}
+}
+
+type recordingCounter struct {
+	keys []string
+}
+
+func (c *recordingCounter) Increment(_ context.Context, key string, _ time.Duration) (int64, time.Duration, error) {
+	c.keys = append(c.keys, key)
+	return 1, time.Hour, nil
+}
+
+func TestUserLimitScopesEndpointCounters(t *testing.T) {
+	secret := []byte("test-jwt-secret")
+	const userID = "11111111-1111-1111-1111-111111111111"
+	token, err := auth.IssueAccessToken(secret, userID, "22222222-2222-2222-2222-222222222222", time.Now())
+	if err != nil {
+		t.Fatalf("issue token: %v", err)
+	}
+
+	counter := &recordingCounter{}
+	handler := userLimit(counter, testLogger(), secret, 5, time.Hour, "/v1/devices")(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/devices", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	want := "ratelimit:user:" + userID + ":/v1/devices"
+	if len(counter.keys) != 1 || counter.keys[0] != want {
+		t.Fatalf("counter keys = %#v, want [%q]", counter.keys, want)
 	}
 }

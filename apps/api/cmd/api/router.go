@@ -60,7 +60,14 @@ func userLimit(counter middleware.Counter, logger *slog.Logger, secret []byte, l
 			if path != "" && (r.Method != http.MethodPost || r.URL.Path != path) {
 				return ""
 			}
-			return authUserLimitKey(secret)(r)
+			key := authUserLimitKey(secret)(r)
+			if key == "" || path == "" {
+				return key
+			}
+			// Endpoint-specific limits need their own counter. Sharing the
+			// default per-user key lets every default-limit hit consume the
+			// stricter endpoint bucket (e.g. POST /devices 5/hour).
+			return key + ":" + path
 		},
 	}.Handler
 }
