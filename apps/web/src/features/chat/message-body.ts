@@ -12,6 +12,10 @@ export function decryptFailureBody(): string {
   return JSON.stringify({ type: 'system', text: DECRYPT_FAILURE_TEXT } satisfies MessageBody);
 }
 
+export function systemBody(text: string): string {
+  return JSON.stringify({ type: 'system', text } satisfies MessageBody);
+}
+
 export function parseBody(raw: string | null): MessageBody | null {
   if (raw === null) {
     return null;

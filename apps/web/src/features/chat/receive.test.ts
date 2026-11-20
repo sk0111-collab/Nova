@@ -33,6 +33,7 @@ function harness(options: { hasSession?: boolean; decryptError?: boolean; active
     ],
   }));
   const store = vi.fn(async () => undefined);
+  const observeDevices = vi.fn(async () => [] as string[]);
   const markRead = vi.fn(async () => undefined);
   const emit = vi.fn();
   const deps: ReceiveDependencies = {
@@ -44,12 +45,29 @@ function harness(options: { hasSession?: boolean; decryptError?: boolean; active
       },
     })) as unknown as ReceiveDependencies['getCrypto'],
     bundles: bundles as unknown as ReceiveDependencies['bundles'],
+    conversation: (async () => ({
+      id: 'conv-1',
+      type: 'direct',
+      name: null,
+      members: [
+        {
+          user_id: 'alice',
+          username: 'alice',
+          display_name: 'Alice',
+          avatar_url: null,
+        },
+      ],
+      last_message_at: null,
+      unread_count: 0,
+    })) as unknown as ReceiveDependencies['conversation'],
     store: store as unknown as ReceiveDependencies['store'],
+    observeDevices: observeDevices as unknown as ReceiveDependencies['observeDevices'],
     markRead,
     activeConversation: () => options.active ?? null,
+    currentUserId: () => 'bob',
     emit,
   };
-  return { deps, establish, decrypt, bundles, store, markRead, emit };
+  return { deps, establish, decrypt, bundles, store, observeDevices, markRead, emit };
 }
 
 describe('receiveEnvelope', () => {
@@ -59,6 +77,15 @@ describe('receiveEnvelope', () => {
     await receiveEnvelope(frame, 'device-bob', h.deps);
 
     expect(h.bundles).toHaveBeenCalledWith('alice');
+    expect(h.observeDevices).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'alice',
+        currentUserId: 'bob',
+        displayName: 'Alice',
+        conversationId: 'conv-1',
+        occurredAt: frame.created_at,
+      }),
+    );
     expect(h.establish).toHaveBeenCalledTimes(1);
     expect(h.decrypt).toHaveBeenCalledWith(
       'device-alice',

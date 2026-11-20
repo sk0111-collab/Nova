@@ -5,6 +5,7 @@ import { IndexedDbDedupeStore } from '@/lib/ws/dedupe';
 import { RealtimeManager, type ConnectionState, type RealtimeHandlers } from '@/lib/ws/manager';
 import { emitChatEvent } from '@/features/chat/events';
 import { receiveEnvelope } from '@/features/chat/receive';
+import { forgetRevokedDevice } from '@/features/devices/identity';
 
 interface RealtimeState {
   state: ConnectionState;
@@ -31,6 +32,15 @@ export function startRealtime(deviceId: string): void {
       });
     },
     onStateChange: (state) => useRealtime.setState({ state }),
+    // Section 10.2 device frames refresh the local TOFU/safety view. The
+    // system message for a contact's new device is produced when their bundle
+    // is observed on send/receive, not here (these frames are self-directed).
+    onDeviceAdded: () => emitChatEvent({ kind: 'devices-changed' }),
+    onDeviceRevoked: (frame) => {
+      void forgetRevokedDevice(frame.device_id)
+        .catch(() => undefined)
+        .finally(() => emitChatEvent({ kind: 'devices-changed' }));
+    },
     onSessionRevoked: () => {
       stopRealtime();
       void useSession.getState().logout();

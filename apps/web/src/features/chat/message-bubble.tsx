@@ -49,6 +49,14 @@ export function MessageBubble({
   const body = parseBody(message.bodyJson);
   const text = body?.text ?? '';
 
+  if (body?.type === 'system') {
+    return (
+      <article className="system-message" role="status">
+        {text}
+      </article>
+    );
+  }
+
   return (
     <article
       className={`bubble ${isMine ? 'bubble-mine' : 'bubble-theirs'}`}

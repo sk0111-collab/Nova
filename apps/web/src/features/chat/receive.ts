@@ -1,4 +1,6 @@
 import { utf8Decode } from '@nova/crypto';
+import { useSession } from '@/features/auth/session';
+import { observeContactDevices } from '@/features/devices/identity';
 import { api } from '@/lib/api/client';
 import { base64ToBytes } from '@/lib/crypto/encoding';
 import { storeIncomingMessage } from '@/lib/db/messages';
@@ -10,18 +12,24 @@ import { decryptFailureBody, textBody } from './message-body';
 export interface ReceiveDependencies {
   getCrypto: typeof getCrypto;
   bundles: typeof api.bundles;
+  conversation: typeof api.conversation;
   store: typeof storeIncomingMessage;
+  observeDevices: typeof observeContactDevices;
   markRead: (conversationId: string, messageId: string) => Promise<void>;
   activeConversation: () => string | null;
+  currentUserId: () => string | null;
   emit: typeof emitChatEvent;
 }
 
 const defaultDependencies: ReceiveDependencies = {
   getCrypto,
   bundles: (userId) => api.bundles(userId),
+  conversation: (id) => api.conversation(id),
   store: storeIncomingMessage,
+  observeDevices: observeContactDevices,
   markRead: (conversationId, messageId) => api.markRead(conversationId, messageId),
   activeConversation: getActiveConversation,
+  currentUserId: () => useSession.getState().user?.id ?? null,
   emit: emitChatEvent,
 };
 
@@ -51,6 +59,26 @@ export async function receiveEnvelope(
         throw new Error(`No bundle for sender device ${frame.sender_device_id}`);
       }
       await engine.establishSession(toEngineBundle(senderDevice));
+
+      // The bundle is also the first place a contact's new device becomes
+      // visible. Pin it (TOFU) and warn locally when it is an extra device.
+      try {
+        const currentUserId = deps.currentUserId();
+        if (currentUserId !== null && currentUserId !== frame.sender_user_id) {
+          const conversation = await deps.conversation(frame.conversation_id);
+          const member = conversation.members.find((m) => m.user_id === frame.sender_user_id);
+          await deps.observeDevices({
+            userId: frame.sender_user_id,
+            currentUserId,
+            displayName: member?.display_name || member?.username || 'Your contact',
+            devices: response.devices,
+            conversationId: frame.conversation_id,
+            occurredAt: frame.created_at,
+          });
+        }
+      } catch {
+        // A failed identity check must never block message delivery or the ack.
+      }
     }
     const plaintext = await engine.decrypt(
       frame.sender_device_id,

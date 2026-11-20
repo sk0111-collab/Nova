@@ -303,3 +303,110 @@ button {
   color: var(--accent);
   font-size: 22px;
 }
+
+/* ---- Identity & device changes (P5-T8) ---- */
+
+.system-message {
+  align-self: center;
+  max-width: 90%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.safety-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  text-decoration: none;
+}
+
+.info-page {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+}
+
+.info-members,
+.info-device-id {
+  color: var(--muted);
+}
+
+.info-devices,
+.modal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.info-device,
+.safety-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+}
+
+.safety-card-title {
+  margin: 0 0 var(--space-2);
+  font-size: 15px;
+}
+
+.safety-number {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  margin-bottom: var(--space-3);
+}
+
+.safety-qr {
+  background: #fff;
+  display: inline-flex;
+  padding: var(--space-2);
+  border-radius: 8px;
+  margin-bottom: var(--space-3);
+}
+
+.safety-verified {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  z-index: 10;
+}
+
+.modal {
+  width: min(480px, 100%);
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: var(--bg);
+  border-radius: var(--radius-card);
+  padding: var(--space-5);
+}
+
+.modal h2 {
+  margin-top: 0;
+}
+
+.modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}

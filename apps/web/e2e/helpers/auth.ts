@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { passwordResetTokenPattern, verificationTokenPattern, waitForEmailToken } from './mailpit';
-import { clearAuthRateLimits } from './reset-rate-limits';
+import { clearRateLimits } from './reset-rate-limits';
 
 export interface TestAccount {
   email: string;
@@ -60,7 +60,7 @@ export async function gotoAndHydrate(page: Page, path: string): Promise<void> {
 }
 
 export async function registerAndVerify(page: Page, account: TestAccount): Promise<void> {
-  clearAuthRateLimits();
+  clearRateLimits();
   await gotoAndHydrate(page, '/register');
   await page.getByLabel('Email', { exact: true }).fill(account.email);
   await page.getByLabel('Username', { exact: true }).fill(account.username);

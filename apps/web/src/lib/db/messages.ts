@@ -1,6 +1,7 @@
 import type { MessageMeta } from '@nova/api-client';
 import { DEV_ENVELOPE_TYPE } from '@nova/crypto';
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { systemBody } from '@/features/chat/message-body';
 
 export const MESSAGES_DB_NAME = 'nova-messages';
 export const MESSAGES_DB_VERSION = 2;
@@ -143,6 +144,34 @@ export async function storeIncomingMessage(input: {
     ciphertext: input.ciphertext,
     bodyJson: input.bodyJson,
     sentAt: input.createdAt,
+    state: 'sent',
+  };
+  await db.put(MESSAGES_STORE, record);
+}
+
+/**
+ * Inserts a local-only system message (new device, identity change). It has no
+ * server counterpart, so a deterministic id keeps repeat observations from
+ * duplicating it (Section 11.8).
+ */
+export async function storeSystemMessage(input: {
+  conversationId: string;
+  senderUserId: string;
+  senderDeviceId: string;
+  text: string;
+  occurredAt: string;
+}): Promise<void> {
+  const db = await getMessagesDb();
+  const record: LocalMessage = {
+    id: `system:${input.conversationId}:${input.senderDeviceId}:${input.occurredAt}`,
+    serverMessageId: null,
+    conversationId: input.conversationId,
+    senderUserId: input.senderUserId,
+    senderDeviceId: input.senderDeviceId,
+    envelopeType: DEV_ENVELOPE_TYPE,
+    ciphertext: null,
+    bodyJson: systemBody(input.text),
+    sentAt: input.occurredAt,
     state: 'sent',
   };
   await db.put(MESSAGES_STORE, record);

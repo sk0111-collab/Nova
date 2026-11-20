@@ -5,6 +5,7 @@ import {
   type Conversation,
 } from '@nova/api-client';
 import { utf8 } from '@nova/crypto';
+import { observeContactDevices } from '@/features/devices/identity';
 import { api } from '@/lib/api/client';
 import { bytesToBase64 } from '@/lib/crypto/encoding';
 import { aadFor, getCrypto, toEngineBundle } from './crypto';
@@ -21,12 +22,14 @@ export interface SendResult {
 export interface SendDependencies {
   api: Pick<ApiClient, 'bundles' | 'sendMessage'>;
   getCrypto: typeof getCrypto;
+  observeDevices: typeof observeContactDevices;
   newId(): string;
 }
 
 const defaultDependencies: SendDependencies = {
   api,
   getCrypto,
+  observeDevices: observeContactDevices,
   newId: () => crypto.randomUUID(),
 };
 
@@ -74,6 +77,26 @@ export async function sendTextMessage(
   const bundleCache = new Map<string, BundlesResponse>();
   const extraDevices = new Set<string>();
 
+  // A bundle fetch is the earliest reliable place to notice that a contact has
+  // another device. Observation is best-effort: it must never block sending.
+  const observeBundles = async (userId: string, response: BundlesResponse): Promise<void> => {
+    if (userId === params.currentUserId) {
+      return;
+    }
+    try {
+      const member = params.conversation.members.find((item) => item.user_id === userId);
+      await deps.observeDevices({
+        userId,
+        currentUserId: params.currentUserId,
+        displayName: member?.display_name || member?.username || 'Your contact',
+        devices: response.devices,
+        conversationId: params.conversation.id,
+      });
+    } catch {
+      // A TOFU/system-message failure must not prevent an encrypted send.
+    }
+  };
+
   let lastMismatch: ApiError | null = null;
   for (let attempt = 0; attempt < MAX_SEND_ATTEMPTS; attempt += 1) {
     const deviceBundles = [];
@@ -82,6 +105,7 @@ export async function sendTextMessage(
       if (response === undefined) {
         response = await deps.api.bundles(userId);
         bundleCache.set(userId, response);
+        await observeBundles(userId, response);
       }
       deviceBundles.push(...response.devices);
     }

@@ -1,7 +1,7 @@
 import { request } from '@playwright/test';
 import type { TestAccount } from './auth';
 import { verificationTokenPattern, waitForEmailToken } from './mailpit';
-import { clearAuthRateLimits } from './reset-rate-limits';
+import { clearRateLimits } from './reset-rate-limits';
 
 const API_URL = process.env.E2E_API_URL ?? 'http://localhost:8080';
 
@@ -37,7 +37,7 @@ export async function apiLogin(account: TestAccount): Promise<ApiSession> {
 
 /** Provisions a verified throwaway account without paying UI compile time in E2E. */
 export async function apiRegisterAndVerify(account: TestAccount): Promise<void> {
-  clearAuthRateLimits();
+  clearRateLimits();
   const context = await request.newContext({
     baseURL: API_URL,
     extraHTTPHeaders: { 'X-Nova-Client': 'web' },

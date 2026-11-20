@@ -48,6 +48,7 @@ interface Harness {
   encrypt: ReturnType<typeof vi.fn>;
   establish: ReturnType<typeof vi.fn>;
   hasSession: ReturnType<typeof vi.fn>;
+  observeDevices: ReturnType<typeof vi.fn>;
 }
 
 function harness(
@@ -75,6 +76,7 @@ function harness(
     }
     return found;
   });
+  const observeDevices = vi.fn(async () => [] as string[]);
   let sendCount = 0;
   const sendMessage = vi.fn(async () => {
     sendCount += 1;
@@ -93,6 +95,7 @@ function harness(
     encrypt,
     establish,
     hasSession,
+    observeDevices,
     deps: {
       api: { bundles, sendMessage } as unknown as Pick<ApiClient, 'bundles' | 'sendMessage'>,
       getCrypto: (async () => ({
@@ -102,6 +105,7 @@ function harness(
           encrypt,
         },
       })) as unknown as SendDependencies['getCrypto'],
+      observeDevices: observeDevices as unknown as SendDependencies['observeDevices'],
       newId: () => 'client-1',
     },
   };
@@ -161,6 +165,36 @@ describe('sendTextMessage', () => {
         },
       ],
     });
+  });
+
+  it('observes contact bundles for new devices but skips the caller', async () => {
+    const h = harness({
+      bundlesByUser: {
+        alice: {
+          user_id: 'alice',
+          devices: [
+            ...bundle('device-alice', 'YWxpY2U=').devices,
+            ...bundle('device-alice-web2', 'YWxpY2Uy').devices,
+          ],
+        },
+        bob: bundle('device-bob', 'Ym9i'),
+      },
+    });
+
+    await sendTextMessage(params, h.deps);
+
+    expect(h.observeDevices).toHaveBeenCalledTimes(1);
+    expect(h.observeDevices).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'bob',
+        currentUserId: 'alice',
+        displayName: 'Bob',
+        conversationId: 'conv-1',
+        devices: expect.arrayContaining([
+          expect.objectContaining({ device_id: 'device-bob', identity_key: 'Ym9i' }),
+        ]),
+      }),
+    );
   });
 
   it('establishes a session when one is missing', async () => {

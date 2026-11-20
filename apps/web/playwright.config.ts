@@ -1,9 +1,15 @@
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
 
 const config: PlaywrightTestConfig = {
   testDir: './e2e',
+  // Keep Playwright's artifacts outside the Next.js watched root. Writing
+  // trace/screenshot files under apps/web triggers Turbopack rebuilds that can
+  // stall a client-side navigation for ~30s during a test.
+  outputDir: join(tmpdir(), 'nova-web-playwright-results'),
   globalSetup: './e2e/helpers/reset-rate-limits.ts',
   // Windows dev-server compilation is slow; two-context offline flows need
   // headroom for cold chunk builds without masking real protocol hangs.

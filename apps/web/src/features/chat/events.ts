@@ -2,7 +2,16 @@
 
 export type ChatEvent =
   | { kind: 'message'; conversationId: string }
-  | { kind: 'receipt'; conversationId: string; messageId: string };
+  | { kind: 'receipt'; conversationId: string; messageId: string }
+  | { kind: 'devices-changed' }
+  | {
+      kind: 'identity-change';
+      conversationId: string;
+      userId: string;
+      deviceId: string;
+      deviceName: string;
+      identityKey: string;
+    };
 
 type Listener = (event: ChatEvent) => void;
 

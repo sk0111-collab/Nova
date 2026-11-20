@@ -34,13 +34,13 @@ function redis(args: string[]): string {
   );
 }
 
-/** Clears per-IP/identity auth rate-limit buckets in Redis (test infrastructure only). */
-export function clearAuthRateLimits(): void {
+/** Clears all API rate-limit buckets in Redis (test infrastructure only). */
+export function clearRateLimits(): void {
   if (process.env.E2E_SKIP_RATE_LIMIT_RESET === '1') {
     return;
   }
   try {
-    const keys = redis(['--scan', '--pattern', 'ratelimit:auth:*'])
+    const keys = redis(['--scan', '--pattern', 'ratelimit:*'])
       .split('\n')
       .map((key) => key.trim())
       .filter(Boolean);
@@ -49,7 +49,7 @@ export function clearAuthRateLimits(): void {
     }
   } catch (err) {
     console.warn(
-      `[e2e] Could not reset auth rate limits: ${err instanceof Error ? err.message : String(err)}`,
+      `[e2e] Could not reset rate limits: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }
@@ -68,6 +68,7 @@ async function warmAppRoutes(): Promise<void> {
     '/register',
     '/app/chats',
     '/app/chats/00000000-0000-0000-0000-000000000000',
+    '/app/chats/00000000-0000-0000-0000-000000000000/info',
   ];
   for (const route of paths) {
     try {
@@ -89,6 +90,6 @@ async function warmAppRoutes(): Promise<void> {
  * before the run. Production limits are untouched.
  */
 export default async function globalSetup(): Promise<void> {
-  clearAuthRateLimits();
+  clearRateLimits();
   await warmAppRoutes();
 }

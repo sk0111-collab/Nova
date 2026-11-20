@@ -72,7 +72,7 @@ A task is checked only after its verification command passes, lint passes, tests
 - [x] P5-T5 — WS manager with reconnect/backoff + dedupe store
 - [x] P5-T6 — Conversation list, chat screen, composer, optimistic send, ticks
 - [x] P5-T7 — Offline behaviour: user B offline, A sends, B reconnects and receives exactly once
-- [ ] P5-T8 — Safety-number screen + new-device system message
+- [x] P5-T8 - Safety-number screen + new-device system message
 - [ ] P5-T9 — Settings: security (MFA, passkeys, password), devices (list/revoke), sessions
 
 **DoD P5:** two users can register, verify, log in, and chat end to end with delivery ticks; DB contains no plaintext.
