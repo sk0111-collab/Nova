@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const (
@@ -45,37 +46,52 @@ type LoginResult struct {
 	MFATicket   string
 }
 
+// sessionInserter is the subset of pgx used to insert a session row. Both
+// *pgx.Pool and pgx.Tx satisfy it, so a refresh rotation can insert the
+// replacement and revoke the old session in one transaction.
+type sessionInserter interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
 // createSession inserts a new session row bound to a refresh token and caches
 // it in Redis. Each rotation creates a new row with the same family so a replay
 // of the previous token can be detected by its revoked row.
 func (s *Service) createSession(ctx context.Context, userID uuid.UUID, familyID uuid.UUID, client, userAgent, ip string) (TokenPair, error) {
-	refresh, err := NewToken()
+	pair, sessionID, err := s.insertSession(ctx, s.DB.Pool, userID, familyID, client, userAgent, ip)
 	if err != nil {
 		return TokenPair{}, err
+	}
+	s.cacheSession(ctx, sessionID)
+	return pair, nil
+}
+
+func (s *Service) insertSession(ctx context.Context, q sessionInserter, userID uuid.UUID, familyID uuid.UUID, client, userAgent, ip string) (TokenPair, uuid.UUID, error) {
+	refresh, err := NewToken()
+	if err != nil {
+		return TokenPair{}, uuid.Nil, err
 	}
 	sessionID := uuid.New()
 	var storedIP any
 	if ip != "" {
 		storedIP = ip
 	}
-	if _, err := s.DB.Pool.Exec(ctx, `
+	if _, err := q.Exec(ctx, `
 		INSERT INTO sessions (id, user_id, family_id, refresh_token_hash, client, user_agent, ip, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		sessionID, userID, familyID, refresh.Hash, client, nullString(userAgent), storedIP,
 		time.Now().UTC().Add(refreshTokenTTL)); err != nil {
-		return TokenPair{}, fmt.Errorf("insert session: %w", err)
+		return TokenPair{}, uuid.Nil, fmt.Errorf("insert session: %w", err)
 	}
-	s.cacheSession(ctx, sessionID)
 
 	access, err := IssueAccessToken(s.Config.JWTSecret, userID.String(), sessionID.String(), time.Now().UTC())
 	if err != nil {
-		return TokenPair{}, err
+		return TokenPair{}, uuid.Nil, err
 	}
 	return TokenPair{
 		AccessToken:  access,
 		ExpiresIn:    AccessTokenExpiresIn(),
 		RefreshToken: refresh.Value,
-	}, nil
+	}, sessionID, nil
 }
 
 // Login authenticates a verified user by email or username and issues tokens.
@@ -154,13 +170,40 @@ func (s *Service) Refresh(ctx context.Context, rawToken, client, userAgent, ip s
 		return TokenPair{}, ErrInvalidRefreshToken
 	}
 
-	// Rotate: create a new session in the same family and revoke the old one.
-	newPair, err := s.createSession(ctx, userID, familyID, client, userAgent, ip)
+	// Rotate atomically: create the replacement in the same family, carry over
+	// device bindings, and revoke the old session. Devices are bound to their
+	// login session (Section 9.1) and must follow a rotation or their realtime
+	// tickets and message sends would be rejected after a silent refresh.
+	var (
+		newPair      TokenPair
+		newSessionID uuid.UUID
+		revokedOld   bool
+	)
+	err = s.DB.WithTx(ctx, func(tx pgx.Tx) error {
+		pair, id, err := s.insertSession(ctx, tx, userID, familyID, client, userAgent, ip)
+		if err != nil {
+			return err
+		}
+		newPair, newSessionID = pair, id
+		if _, err := tx.Exec(ctx, `
+			UPDATE devices SET session_id = $1
+			WHERE user_id = $2 AND session_id = $3`, newSessionID, userID, sessionID); err != nil {
+			return fmt.Errorf("rebind devices to rotated session: %w", err)
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, sessionID)
+		if err != nil {
+			return fmt.Errorf("revoke rotated session: %w", err)
+		}
+		revokedOld = tag.RowsAffected() > 0
+		return nil
+	})
 	if err != nil {
 		return TokenPair{}, err
 	}
-	if err := s.revokeSession(ctx, sessionID); err != nil {
-		return TokenPair{}, err
+	s.cacheSession(ctx, newSessionID)
+	if revokedOld {
+		s.evictSessionCache(ctx, sessionID)
 	}
 	return newPair, nil
 }

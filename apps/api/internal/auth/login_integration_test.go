@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -20,6 +22,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/auth"
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/db"
+	"github.com/nova/nova/apps/api/internal/realtime"
 )
 
 type loginResponse struct {
@@ -248,6 +251,114 @@ func TestLoginRefreshRotationAndLogout(t *testing.T) {
 	afterLogout := authenticatedRequest(t, router, http.MethodPost, "/v1/auth/logout", "ios", nil, freshTokens.AccessToken)
 	if afterLogout.Code != http.StatusUnauthorized {
 		t.Fatalf("post-logout call status = %d (%s)", afterLogout.Code, afterLogout.Body.String())
+	}
+}
+
+// TestRefreshRotationKeepsDeviceTicketsValid proves a silent refresh carries
+// device bindings to the rotated session. The old session is revoked while the
+// device can still mint a realtime ticket with the replacement session
+// (Sections 8.1 and 10.1).
+func TestRefreshRotationKeepsDeviceTicketsValid(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	ctx := context.Background()
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("load config: %v (run tests via make test-integration)", err)
+	}
+	database, err := db.New(ctx, cfg.DBURL)
+	if err != nil {
+		t.Fatalf("connect database: %v", err)
+	}
+	defer database.Close()
+
+	redisOptions, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		t.Fatalf("parse Redis URL: %v", err)
+	}
+	rdb := redis.NewClient(redisOptions)
+	defer func() { _ = rdb.Close() }()
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	service := auth.NewService(database, rdb, cfg, logger)
+	router := chi.NewRouter()
+	router.Mount("/v1/auth", auth.NewHandler(service))
+
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
+	email := "refresh-device-" + suffix + "@example.test"
+	password := "CorrectHorse9!"
+	userID := seedLoginUser(t, database, email, "rd_"+suffix[:12], password, true)
+	t.Cleanup(func() {
+		_, _ = database.Pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, userID)
+	})
+
+	login := doAuthRequest(t, router, http.MethodPost, "/v1/auth/login", "web", map[string]string{
+		"identifier": email, "password": password,
+	}, nil)
+	if login.Code != http.StatusOK {
+		t.Fatalf("login status = %d (%s)", login.Code, login.Body.String())
+	}
+	var tokens loginResponse
+	if err := json.Unmarshal(login.Body.Bytes(), &tokens); err != nil {
+		t.Fatalf("decode login: %v", err)
+	}
+	loginClaims, err := auth.ParseAccessToken(cfg.JWTSecret, tokens.AccessToken)
+	if err != nil {
+		t.Fatalf("parse login access token: %v", err)
+	}
+	oldSessionID, err := uuid.Parse(loginClaims.SID)
+	if err != nil {
+		t.Fatalf("login sid is not a UUID: %v", err)
+	}
+
+	deviceID := uuid.New()
+	if _, err := database.Pool.Exec(ctx, `
+		INSERT INTO devices (id, user_id, session_id, name, platform, registration_id,
+			identity_key, signed_prekey_id, signed_prekey, signed_prekey_sig)
+		VALUES ($1, $2, $3, 'Web', 'web', 1, $4, 1, $4, $4)`,
+		deviceID, userID, oldSessionID, []byte{1, 2, 3}); err != nil {
+		t.Fatalf("insert bound device: %v", err)
+	}
+
+	cookie := refreshCookie(t, login)
+	rotated := doAuthRequest(t, router, http.MethodPost, "/v1/auth/refresh", "web", map[string]any{}, []*http.Cookie{cookie})
+	if rotated.Code != http.StatusOK {
+		t.Fatalf("refresh status = %d (%s)", rotated.Code, rotated.Body.String())
+	}
+	var rotatedTokens loginResponse
+	if err := json.Unmarshal(rotated.Body.Bytes(), &rotatedTokens); err != nil {
+		t.Fatalf("decode refresh: %v", err)
+	}
+	rotatedClaims, err := auth.ParseAccessToken(cfg.JWTSecret, rotatedTokens.AccessToken)
+	if err != nil {
+		t.Fatalf("parse rotated access token: %v", err)
+	}
+	newSessionID, err := uuid.Parse(rotatedClaims.SID)
+	if err != nil {
+		t.Fatalf("rotated sid is not a UUID: %v", err)
+	}
+	if newSessionID == oldSessionID {
+		t.Fatal("refresh reused the same session id")
+	}
+	assertSessionState(t, database, oldSessionID, true)
+	assertSessionState(t, database, newSessionID, false)
+
+	var boundSession uuid.UUID
+	if err := database.Pool.QueryRow(ctx, `SELECT session_id FROM devices WHERE id = $1`, deviceID).Scan(&boundSession); err != nil {
+		t.Fatalf("query device session: %v", err)
+	}
+	if boundSession != newSessionID {
+		t.Fatalf("device session = %s, want rotated session %s", boundSession, newSessionID)
+	}
+
+	tickets := realtime.NewServer(database, rdb, logger, nil)
+	if _, _, err := tickets.CreateTicket(ctx, userID.String(), oldSessionID.String(), deviceID.String()); !errors.Is(err, realtime.ErrSessionMismatch) {
+		t.Fatalf("old-session ticket error = %v, want ErrSessionMismatch", err)
+	}
+	ticket, ttl, err := tickets.CreateTicket(ctx, userID.String(), newSessionID.String(), deviceID.String())
+	if err != nil || ticket == "" || ttl != int(realtime.TicketTTL/time.Second) {
+		t.Fatalf("rotated-session ticket = %q, ttl = %d, err = %v", ticket, ttl, err)
 	}
 }
 
