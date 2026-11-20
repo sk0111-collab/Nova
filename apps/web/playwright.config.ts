@@ -5,7 +5,9 @@ const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
 const config: PlaywrightTestConfig = {
   testDir: './e2e',
   globalSetup: './e2e/helpers/reset-rate-limits.ts',
-  timeout: 120_000,
+  // Windows dev-server compilation is slow; two-context offline flows need
+  // headroom for cold chunk builds without masking real protocol hangs.
+  timeout: 300_000,
   expect: { timeout: 30_000 },
   fullyParallel: false,
   workers: 1,

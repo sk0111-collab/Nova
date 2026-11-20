@@ -54,6 +54,35 @@ export function clearAuthRateLimits(): void {
   }
 }
 
+const WEB_BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
+
+/**
+ * Force the dev server to compile every route the suite navigates to before the
+ * first test. On slow Windows filesystems Turbopack can spend ~25s compiling
+ * /app/chats on first navigation, which exceeds the 30s expect timeout on the
+ * sign-in helper even though the login API itself already returned 200.
+ */
+async function warmAppRoutes(): Promise<void> {
+  const paths = [
+    '/login',
+    '/register',
+    '/app/chats',
+    '/app/chats/00000000-0000-0000-0000-000000000000',
+  ];
+  for (const route of paths) {
+    try {
+      const response = await fetch(`${WEB_BASE_URL}${route}`, {
+        signal: AbortSignal.timeout(180_000),
+      });
+      console.log(`[e2e] warmed ${route} (${response.status})`);
+    } catch (err) {
+      console.warn(
+        `[e2e] Could not warm ${route}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+}
+
 /**
  * Auth endpoints are rate-limited (Section 9.4: 3 registrations/hour/IP). The
  * E2E suite registers several throwaway accounts, so clear those buckets
@@ -61,4 +90,5 @@ export function clearAuthRateLimits(): void {
  */
 export default async function globalSetup(): Promise<void> {
   clearAuthRateLimits();
+  await warmAppRoutes();
 }
