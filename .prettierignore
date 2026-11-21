@@ -6,5 +6,8 @@ out
 build
 pnpm-lock.yaml
 apps/api
+apps/mobile/.expo
+apps/mobile/android
+apps/mobile/ios
 NOVA_BUILD_SPEC.md
 **/next-env.d.ts

@@ -88,6 +88,13 @@ A task is checked only after its verification command passes, lint passes, tests
 
 **DoD P6:** web ↔ iOS ↔ Android messaging works in both directions including offline delivery.
 
+> Verification note: P6-T1's iOS-simulator boot check is deferred on this Windows host and
+> accepted as a documented gap in `docs/DECISIONS.md` (ADR-004). It must be run on macOS
+> before the P6 DoD can be claimed. Android emulator boot itself was verified
+> (`BOOT_COMPLETED=1`, API 36), but APK installation/app launch is deferred: repeated
+> harness restarts cancel the long Gradle build. P6-T1 stays unchecked until that boot
+> check is completed.
+
 ## P7 — Encrypted media
 
 - [ ] P7-T1 — Backend: attachments create/complete/get with presigned URLs, membership checks, expiry job

@@ -14,5 +14,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./vitest.setup.ts'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    pool: 'vmThreads',
+    maxWorkers: 2,
   },
 });

@@ -42,3 +42,15 @@ The pgsty registry is a third-party mirror; its contents have not been
 independently verified against upstream signed artifacts, so no claim is made
 about the images being unmodified upstream binaries. This substitution is
 development-only; production object storage is revisited in P13.
+
+## ADR-004 — iOS simulator verification deferred on Windows (P6-T1, approved by human)
+
+**Context.** Section 14 / P6-T1 verifies with "app boots on iOS sim and Android emu".
+This build environment is Windows: `xcrun`/Xcode and the iOS Simulator are unavailable,
+so the iOS half of that command cannot be executed here. Android tooling was installed
+and the Android emulator boot was verified instead.
+
+**Decision.** Record the iOS-simulator boot as a documented verification gap and accept
+Android emulator boot plus the shared mobile Jest/typecheck/lint gates as sufficient
+to complete P6-T1 in this environment. The iOS boot check must be run on a macOS host
+with Xcode before the P6 DoD (web ↔ iOS ↔ Android messaging) can be claimed complete.

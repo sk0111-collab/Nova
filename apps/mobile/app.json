@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Nova",
+    "slug": "nova-mobile",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "scheme": "nova",
+    "android": {
+      "package": "com.nova.app"
+    },
+    "ios": {
+      "bundleIdentifier": "com.nova.app",
+      "supportsTablet": true
+    },
+    "plugins": ["expo-router"]
+  }
+}

@@ -1,5 +1,9 @@
 packages:
   - apps/*
   - packages/*
+allowBuilds:
+  '@parcel/watcher': true
 minimumReleaseAgeExclude:
   - '@testing-library/jest-dom@8.0.0'
+  - '@tanstack/query-core@5.108.2'
+  - '@tanstack/react-query@5.108.2'
