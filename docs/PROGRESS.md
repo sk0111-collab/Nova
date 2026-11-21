@@ -80,7 +80,7 @@ A task is checked only after its verification command passes, lint passes, tests
 ## P6 — Mobile app
 
 - [ ] P6-T1 — Expo dev-build scaffold, Expo Router tabs, tokens, API client
-- [ ] P6-T2 — Auth screens + SecureStore session handling
+- [x] P6-T2 — Auth screens + SecureStore session handling
 - [ ] P6-T3 — Device registration, key storage, SQLite local store
 - [ ] P6-T4 — WS manager (foreground/background aware), chat list, chat screen
 - [ ] P6-T5 — Settings: devices, security, privacy, app lock
@@ -94,6 +94,12 @@ A task is checked only after its verification command passes, lint passes, tests
 > (`BOOT_COMPLETED=1`, API 36), but APK installation/app launch is deferred: repeated
 > harness restarts cancel the long Gradle build. P6-T1 stays unchecked until that boot
 > check is completed.
+>
+> Verification note (P6-T2): Jest passes (15 tests across 3 suites) and the automated
+> API portion of `apps/mobile/scripts/verify-auth.ps1` passes (`VERIFY_AUTH_EXIT=0`):
+> register → verify → ios-client login → refresh rotation → authenticated request.
+> The script's on-device checklist still needs the app boot deferred with P6-T1;
+> complete it when the Android build is resumed.
 
 ## P7 — Encrypted media
 

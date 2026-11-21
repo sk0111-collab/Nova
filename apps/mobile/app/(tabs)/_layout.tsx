@@ -1,9 +1,15 @@
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import { StyleSheet } from 'react-native';
+import { useSession } from '@/session/session';
 import { useTheme } from '@/theme';
 
 export default function TabLayout(): React.JSX.Element {
   const theme = useTheme();
+  const status = useSession((state) => state.status);
+
+  if (status === 'anonymous') {
+    return <Redirect href="/auth/login" />;
+  }
 
   return (
     <Tabs

@@ -6,18 +6,30 @@ import {
 } from '@nova/api-client';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { secureRefreshTokenStore } from '@/session/secureStore';
+
+/** Device keystore for the long-lived refresh token (P6-T2 / Section 12.3). */
+export interface RefreshTokenStore {
+  read(): Promise<string | null>;
+  write(token: string): Promise<void>;
+  clear(): Promise<void>;
+}
 
 export interface MobileSessionApi {
   api: ApiClient;
   getAccessToken(): string | null;
-  setTokens(tokens: TokenPair | null): void;
+  setTokens(tokens: TokenPair | null): Promise<void>;
   refreshAccessToken(): Promise<string | null>;
+  /** Load the stored refresh token and silently mint an access token on app boot. */
+  restoreSession(): Promise<boolean>;
+  logout(): Promise<void>;
 }
 
 export interface MobileSessionApiOptions {
   baseUrl?: string;
   client?: ClientKind;
   fetchImpl?: typeof fetch;
+  refreshTokenStore?: RefreshTokenStore;
 }
 
 interface ExpoExtra {
@@ -33,13 +45,23 @@ export function resolveApiBaseUrl(): string {
 }
 
 /**
- * Mobile session API scaffold. The access token stays in memory; P6-T2 supplies
- * the SecureStore-backed refresh-token persistence around this interface.
+ * Owns the in-memory access token and the SecureStore-backed refresh token.
+ * Concurrent refreshes share one request, and every rotation is written back to
+ * the keystore before the promise resolves so a crash cannot lose the new token.
  */
 export function createMobileSessionApi(options: MobileSessionApiOptions = {}): MobileSessionApi {
   let accessToken: string | null = null;
   let refreshToken: string | null = null;
   let refreshInFlight: Promise<string | null> | null = null;
+  const store = options.refreshTokenStore ?? secureRefreshTokenStore;
+
+  const persistRefreshToken = async (token: string | null): Promise<void> => {
+    if (token) {
+      await store.write(token);
+    } else {
+      await store.clear();
+    }
+  };
 
   const clientOptions: ApiClientOptions = {
     baseUrl: options.baseUrl ?? resolveApiBaseUrl(),
@@ -57,9 +79,10 @@ export function createMobileSessionApi(options: MobileSessionApiOptions = {}): M
   const instance: MobileSessionApi = {
     api,
     getAccessToken: () => accessToken,
-    setTokens: (tokens) => {
+    setTokens: async (tokens) => {
       accessToken = tokens?.access_token ?? null;
       refreshToken = tokens?.refresh_token ?? null;
+      await persistRefreshToken(refreshToken);
     },
     refreshAccessToken: () => {
       const rawRefreshToken = refreshToken;
@@ -78,16 +101,39 @@ export function createMobileSessionApi(options: MobileSessionApiOptions = {}): M
           });
           accessToken = pair.access_token;
           refreshToken = pair.refresh_token ?? null;
+          await persistRefreshToken(refreshToken);
           return pair.access_token;
         } catch {
           accessToken = null;
           refreshToken = null;
+          await persistRefreshToken(null);
           return null;
         } finally {
           refreshInFlight = null;
         }
       })();
       return refreshInFlight;
+    },
+    restoreSession: async () => {
+      if (refreshToken) {
+        return (await instance.refreshAccessToken()) !== null;
+      }
+      const stored = await store.read();
+      if (!stored) {
+        return false;
+      }
+      refreshToken = stored;
+      return (await instance.refreshAccessToken()) !== null;
+    },
+    logout: async () => {
+      try {
+        await api.logout();
+      } catch {
+        // Clear local state even when the network call fails.
+      }
+      accessToken = null;
+      refreshToken = null;
+      await persistRefreshToken(null);
     },
   };
 
