@@ -3,7 +3,8 @@
 export type ChatEvent =
   | { kind: 'message'; conversationId: string }
   | { kind: 'receipt'; conversationId: string; messageId: string }
-  | { kind: 'devices-changed' };
+  | { kind: 'devices-changed' }
+  | { kind: 'app-lock-changed' };
 
 type Listener = (event: ChatEvent) => void;
 

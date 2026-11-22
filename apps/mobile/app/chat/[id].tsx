@@ -82,7 +82,10 @@ export default function ChatScreen(): React.JSX.Element {
       }
     })();
     const unsubscribe = subscribeChatEvents((event) => {
-      if (event.kind === 'devices-changed' || event.conversationId === conversationId) {
+      if (
+        event.kind === 'devices-changed' ||
+        ('conversationId' in event && event.conversationId === conversationId)
+      ) {
         void refresh();
       }
     });

@@ -5,6 +5,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { startRealtime, stopRealtime } from '@/chat/realtime';
 import { useDevice } from '@/devices/device-store';
+import { AppLockGate } from '@/settings/AppLockGate';
 import { useSession } from '@/session/session';
 import { ThemeProvider, useTheme } from '@/theme';
 
@@ -88,7 +89,7 @@ function AppNavigation(): React.JSX.Element {
   }
 
   return (
-    <>
+    <AppLockGate>
       <Stack
         screenOptions={{
           headerShown: false,
@@ -97,10 +98,11 @@ function AppNavigation(): React.JSX.Element {
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="chat/[id]" />
+        <Stack.Screen name="settings" />
         <Stack.Screen name="auth" />
       </Stack>
       <StatusBar style="auto" />
-    </>
+    </AppLockGate>
   );
 }
 

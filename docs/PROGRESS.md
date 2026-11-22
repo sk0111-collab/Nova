@@ -117,6 +117,17 @@ A task is checked only after its verification command passes, lint passes, tests
 > realtime started only for an authenticated, provisioned device. The **cross-play
 > mobile ↔ web chat check** still requires the deferred Android/iOS app boot, so P6-T4
 > stays unchecked until that is observed.
+>
+> Verification note (P6-T5): Jest passes (70 tests across 15 suites) covering the
+> app-lock state machine (confirmation-gated toggles, availability, fail-closed unlock)
+> and the local "hide message previews" preference. Root gates `pnpm lint`, `pnpm test`,
+> and `pnpm typecheck` all pass. Devices/security/privacy/app-lock screens are wired into
+> the authenticated router, the profile tab links to Settings, chat-list previews respect
+> the hide toggle, and `AppLockGate` re-locks on background and re-checks on settings
+> changes. The read-only API section of `apps/mobile/scripts/verify-settings.ps1` covers
+> the devices/sessions endpoints; its on-device checklist (biometric prompt, re-lock on
+> background, preview hiding, local plaintext clear) needs the deferred app boot, so
+> P6-T5 stays unchecked until that is observed.
 
 ## P7 — Encrypted media
 

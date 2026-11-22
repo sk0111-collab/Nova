@@ -261,6 +261,12 @@ export async function applyMeta(conversationId: string, metas: MessageMeta[]): P
   }
 }
 
+/** Removes all plaintext message bodies from this device (privacy control). */
+export async function clearAllMessages(): Promise<void> {
+  const database = await openNovaDatabase();
+  await database.runAsync('DELETE FROM messages');
+}
+
 export async function listMessages(conversationId: string): Promise<LocalMessage[]> {
   const database = await openNovaDatabase();
   const rows = await database.getAllAsync<MessageRow>(

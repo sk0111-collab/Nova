@@ -7,6 +7,7 @@ import { mobileSessionApi } from '@/api/client';
 import { subscribeChatEvents } from '@/chat/events';
 import { previewText } from '@/chat/message-body';
 import { latestMessage } from '@/db/messages';
+import { preferences } from '@/settings/preferences';
 import { useTheme } from '@/theme';
 
 interface ConversationRow {
@@ -18,11 +19,13 @@ export default function ChatsScreen(): React.JSX.Element {
   const theme = useTheme();
   const router = useRouter();
   const [rows, setRows] = useState<ConversationRow[]>([]);
+  const [hidePreviews, setHidePreviews] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
+      setHidePreviews(await preferences.hidePreviews());
       const page = await mobileSessionApi.api.conversations();
       const entries = await Promise.all(
         page.items.map(async (conversation) => {
@@ -74,7 +77,7 @@ export default function ChatsScreen(): React.JSX.Element {
                 {item.conversation.name ?? 'Conversation'}
               </Text>
               <Text numberOfLines={1} style={{ color: theme.muted }}>
-                {item.preview || 'No messages yet'}
+                {hidePreviews ? 'Message preview hidden' : item.preview || 'No messages yet'}
               </Text>
             </Pressable>
           )}
