@@ -17,6 +17,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/db"
 	"github.com/nova/nova/apps/api/internal/jobs"
+	"github.com/nova/nova/apps/api/internal/platform"
 )
 
 // tickInterval is the finest job cadence: the outbox publisher polls every
@@ -62,6 +63,11 @@ func run() error {
 	rdb := redis.NewClient(redisOptions)
 	defer func() { _ = rdb.Close() }()
 
+	blob, err := platform.NewS3Blob(cfg.S3)
+	if err != nil {
+		return fmt.Errorf("create S3 blob adapter: %w", err)
+	}
+
 	// Jobs are registered here starting in P2 (email_sender) and P4 (outbox).
 	registered := []job{
 		{
@@ -104,6 +110,17 @@ func run() error {
 				deleted, err := jobs.PurgeMessageMeta(ctx, database)
 				if err == nil && deleted > 0 {
 					logger.Info("message_meta_purge removed old messages", "count", deleted)
+				}
+				return err
+			},
+		},
+		{
+			name:  "attachment_expiry",
+			every: time.Hour,
+			run: func(ctx context.Context) error {
+				deleted, err := jobs.ExpireAttachments(ctx, database, blob)
+				if err == nil && deleted > 0 {
+					logger.Info("attachment_expiry removed attachments", "count", deleted)
 				}
 				return err
 			},

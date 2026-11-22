@@ -1090,6 +1090,113 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /v1/attachments:
+    post:
+      summary: Create a pending encrypted attachment
+      description: |
+        Registers a private-bucket object key for a ciphertext blob. The caller
+        must be an active member of the conversation. The server never receives
+        the media key or plaintext (Sections 8.6 and 11.6).
+      operationId: createAttachment
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAttachmentRequest"
+      responses:
+        "201":
+          description: Presigned PUT URL for the ciphertext blob
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateAttachmentResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Conversation not found or caller is not an active member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: Declared ciphertext size exceeds 100 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/attachments/{id}/complete:
+    post:
+      summary: Confirm an attachment object was uploaded at the declared size
+      operationId: completeAttachment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Attachment marked uploaded
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Attachment not found or caller is not the uploader
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Object is missing or its size differs from the declaration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/attachments/{id}:
+    get:
+      summary: Get a presigned download URL for an attachment
+      description: Available to any active member of the attachment's conversation.
+      operationId: getAttachment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Presigned GET URL for the ciphertext blob
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttachmentDownloadResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Attachment not found or caller is not an active member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
   /v1/messages:
     post:
       summary: Send an end-to-end encrypted message
@@ -1920,3 +2027,42 @@ components:
         expires_in:
           type: integer
           enum: [30]
+
+    CreateAttachmentRequest:
+      type: object
+      required: [conversation_id, size]
+      properties:
+        conversation_id:
+          type: string
+          format: uuid
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 104857600
+          description: Ciphertext byte length, not plaintext size.
+
+    CreateAttachmentResponse:
+      type: object
+      required: [attachment_id, upload_url, expires_in]
+      properties:
+        attachment_id:
+          type: string
+          format: uuid
+        upload_url:
+          type: string
+          format: uri
+        expires_in:
+          type: integer
+          enum: [900]
+
+    AttachmentDownloadResponse:
+      type: object
+      required: [download_url, expires_in]
+      properties:
+        download_url:
+          type: string
+          format: uri
+        expires_in:
+          type: integer
+          enum: [300]

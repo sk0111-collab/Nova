@@ -19,6 +19,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/db"
 	"github.com/nova/nova/apps/api/internal/devices"
 	"github.com/nova/nova/apps/api/internal/keys"
+	"github.com/nova/nova/apps/api/internal/media"
 	"github.com/nova/nova/apps/api/internal/messaging"
 	"github.com/nova/nova/apps/api/internal/middleware"
 	"github.com/nova/nova/apps/api/internal/notifications"
@@ -79,6 +80,11 @@ func run() error {
 	messagingService.SetReceiptHook(realtimeServer)
 	// Dev push provider is log-only; real FCM/APNs adapters arrive in P13.
 	pushService := notifications.NewService(database, platform.LogPusher{Logger: logger})
+	blob, err := platform.NewS3Blob(cfg.S3)
+	if err != nil {
+		return fmt.Errorf("create S3 blob adapter: %w", err)
+	}
+	mediaService := media.NewService(database, blob)
 	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
 		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth),
 		devices.NewHandler(deviceService, identity.RequireAuth),
@@ -87,7 +93,8 @@ func run() error {
 		messaging.NewMessagesHandler(messagingService, identity.RequireAuth),
 		realtimeServer.NewHandler(identity.RequireAuth),
 		messaging.NewReceiptsHandler(messagingService, identity.RequireAuth),
-		notifications.NewHandler(pushService, identity.RequireAuth))
+		notifications.NewHandler(pushService, identity.RequireAuth),
+		media.NewHandler(mediaService, identity.RequireAuth))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,
