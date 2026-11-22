@@ -84,7 +84,7 @@ A task is checked only after its verification command passes, lint passes, tests
 - [x] P6-T3 — Device registration, key storage, SQLite local store
 - [ ] P6-T4 — WS manager (foreground/background aware), chat list, chat screen
 - [ ] P6-T5 — Settings: devices, security, privacy, app lock
-- [ ] P6-T6 — Push registration with log-only provider; generic payload assertion
+- [x] P6-T6 — Push registration with log-only provider; generic payload assertion
 
 **DoD P6:** web ↔ iOS ↔ Android messaging works in both directions including offline delivery.
 
@@ -128,6 +128,17 @@ A task is checked only after its verification command passes, lint passes, tests
 > the devices/sessions endpoints; its on-device checklist (biometric prompt, re-lock on
 > background, preview hiding, local plaintext clear) needs the deferred app boot, so
 > P6-T5 stays unchecked until that is observed.
+>
+> Verification note (P6-T6): `go test ./...` passes, including
+> `internal/notifications/payload_test.go`, which asserts the push body has exactly
+> two fields (`type`, `title`), the title is the fixed "New message", and no
+> sender/text/conversation/attachment data can appear. `golangci-lint run ./...`,
+> `go vet ./...`, `make openapi-check`, and the integration-test compile check
+> (`go test -tags=integration -run '^$'`) all pass. POST/DELETE `/v1/push/register`
+> verify device ownership server-side, store parameterized tokens in `push_tokens`,
+> and use a log-only `platform.Pusher` that never logs the token. The API client and
+> mobile registration wiring are in place; acquiring a real FCM/APNs token on a device
+> remains deferred with the app boot.
 
 ## P7 — Encrypted media
 

@@ -5,6 +5,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { startRealtime, stopRealtime } from '@/chat/realtime';
 import { useDevice } from '@/devices/device-store';
+import { registerPushToken } from '@/push/register';
 import { AppLockGate } from '@/settings/AppLockGate';
 import { useSession } from '@/session/session';
 import { ThemeProvider, useTheme } from '@/theme';
@@ -62,6 +63,7 @@ function AppNavigation(): React.JSX.Element {
   useEffect(() => {
     if (status === 'authenticated' && deviceStatus === 'ready' && deviceId !== null) {
       startRealtime(deviceId);
+      void registerPushToken(deviceId);
     } else {
       stopRealtime();
     }

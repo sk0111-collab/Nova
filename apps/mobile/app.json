@@ -13,6 +13,6 @@
       "bundleIdentifier": "com.nova.app",
       "supportsTablet": true
     },
-    "plugins": ["expo-router"]
+    "plugins": ["expo-router", "expo-notifications"]
   }
 }

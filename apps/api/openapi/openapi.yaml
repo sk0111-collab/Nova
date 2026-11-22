@@ -1219,6 +1219,81 @@ paths:
         "101":
           description: Switching Protocols to the WebSocket frame protocol
 
+  /v1/push/register:
+    post:
+      summary: Register a device push token
+      description: |
+        Stores an FCM/APNs/WebPush token for one of the caller's own devices.
+        The development provider is log-only. Every push carries only a type
+        and the generic title "New message" (Section 8.8); token values are
+        never written to logs.
+      operationId: registerPushToken
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id, provider, token]
+              properties:
+                device_id:
+                  type: string
+                  format: uuid
+                provider:
+                  type: string
+                  enum: [fcm, apns, webpush]
+                token:
+                  type: string
+                  maxLength: 4096
+      responses:
+        "204":
+          description: Push token stored
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Device not found or not owned by the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      summary: Remove a device's push tokens
+      description: |
+        Removes all push tokens belonging to one of the caller's own devices.
+      operationId: unregisterPushToken
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id]
+              properties:
+                device_id:
+                  type: string
+                  format: uuid
+      responses:
+        "204":
+          description: Push tokens removed
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Device not found or not owned by the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
 components:
   securitySchemes:
     bearerAuth:

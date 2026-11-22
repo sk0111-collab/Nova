@@ -21,6 +21,8 @@ import (
 	"github.com/nova/nova/apps/api/internal/keys"
 	"github.com/nova/nova/apps/api/internal/messaging"
 	"github.com/nova/nova/apps/api/internal/middleware"
+	"github.com/nova/nova/apps/api/internal/notifications"
+	"github.com/nova/nova/apps/api/internal/platform"
 	"github.com/nova/nova/apps/api/internal/realtime"
 	"github.com/nova/nova/apps/api/internal/users"
 )
@@ -75,6 +77,8 @@ func run() error {
 	// Receipt changes are fanned out to the message sender's devices so their
 	// clients can advance sent/delivered/read ticks (Section 10.2).
 	messagingService.SetReceiptHook(realtimeServer)
+	// Dev push provider is log-only; real FCM/APNs adapters arrive in P13.
+	pushService := notifications.NewService(database, platform.LogPusher{Logger: logger})
 	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
 		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth),
 		devices.NewHandler(deviceService, identity.RequireAuth),
@@ -82,7 +86,8 @@ func run() error {
 		messaging.NewHandler(messagingService, identity.RequireAuth),
 		messaging.NewMessagesHandler(messagingService, identity.RequireAuth),
 		realtimeServer.NewHandler(identity.RequireAuth),
-		messaging.NewReceiptsHandler(messagingService, identity.RequireAuth))
+		messaging.NewReceiptsHandler(messagingService, identity.RequireAuth),
+		notifications.NewHandler(pushService, identity.RequireAuth))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,

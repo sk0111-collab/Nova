@@ -2,6 +2,15 @@
 
 export type ClientKind = 'web' | 'ios' | 'android';
 
+/** Push providers accepted by POST /push/register (Section 8.8). */
+export type PushProvider = 'fcm' | 'apns' | 'webpush';
+
+export interface RegisterPushTokenRequest {
+  device_id: string;
+  provider: PushProvider;
+  token: string;
+}
+
 export interface ErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> };
 }

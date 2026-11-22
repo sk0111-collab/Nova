@@ -12,6 +12,7 @@ import type {
   Page,
   PreKeyInput,
   RegisterDeviceRequest,
+  RegisterPushTokenRequest,
   RealtimeTicket,
   SendMessageRequest,
   SendMessageResult,
@@ -352,6 +353,20 @@ export class ApiClient {
   realtimeTicket(deviceId: string): Promise<RealtimeTicket> {
     return this.request('/realtime/ticket', {
       method: 'POST',
+      auth: true,
+      body: { device_id: deviceId },
+    });
+  }
+
+  // ---- Push (Section 8.8) ----
+
+  registerPushToken(input: RegisterPushTokenRequest): Promise<void> {
+    return this.request('/push/register', { method: 'POST', auth: true, body: input });
+  }
+
+  unregisterPushToken(deviceId: string): Promise<void> {
+    return this.request('/push/register', {
+      method: 'DELETE',
       auth: true,
       body: { device_id: deviceId },
     });
