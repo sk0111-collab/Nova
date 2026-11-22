@@ -107,6 +107,16 @@ A task is checked only after its verification command passes, lint passes, tests
 > `pnpm lint`, `pnpm test`, and `pnpm typecheck` all pass. Device provisioning is wired
 > into the authenticated root layout; it still needs the deferred app boot for an
 > on-device check alongside P6-T1/P6-T2.
+>
+> Verification note (P6-T4): Jest passes (63 tests across 13 suites) covering WebSocket
+> frame parsing, fresh single-use tickets with backoff/jitter reconnects, ack-after-persist,
+> duplicate suppression, foreground/background pause/resume, session revocation, SQLite
+> dedupe TTL, encrypted send (per-device AAD + 409 device_mismatch rebuild limit) and
+> decrypt/failure-placeholder receive. Root gates `pnpm lint`, `pnpm test`, and
+> `pnpm typecheck` all pass. The chat list and chat screen are wired into Expo Router with
+> realtime started only for an authenticated, provisioned device. The **cross-play
+> mobile ↔ web chat check** still requires the deferred Android/iOS app boot, so P6-T4
+> stays unchecked until that is observed.
 
 ## P7 — Encrypted media
 

@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { startRealtime, stopRealtime } from '@/chat/realtime';
 import { useDevice } from '@/devices/device-store';
 import { useSession } from '@/session/session';
 import { ThemeProvider, useTheme } from '@/theme';
@@ -42,6 +43,7 @@ function AppNavigation(): React.JSX.Element {
   const status = useSession((state) => state.status);
   const bootstrap = useSession((state) => state.bootstrap);
   const deviceStatus = useDevice((state) => state.status);
+  const deviceId = useDevice((state) => state.deviceId);
   const deviceError = useDevice((state) => state.error);
   const ensureDevice = useDevice((state) => state.ensure);
   const retryDevice = useDevice((state) => state.retry);
@@ -55,6 +57,16 @@ function AppNavigation(): React.JSX.Element {
       void ensureDevice();
     }
   }, [status, ensureDevice]);
+
+  useEffect(() => {
+    if (status === 'authenticated' && deviceStatus === 'ready' && deviceId !== null) {
+      startRealtime(deviceId);
+    } else {
+      stopRealtime();
+    }
+  }, [status, deviceStatus, deviceId]);
+
+  useEffect(() => () => stopRealtime(), []);
 
   if (status === 'loading') {
     return <CenteredMessage label="Loading…" />;
@@ -84,6 +96,7 @@ function AppNavigation(): React.JSX.Element {
         }}
       >
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="auth" />
       </Stack>
       <StatusBar style="auto" />

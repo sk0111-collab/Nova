@@ -5,16 +5,21 @@ export const DATABASE_NAME = 'nova.db';
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY NOT NULL,
+  server_message_id TEXT,
   conversation_id TEXT NOT NULL,
   sender_user_id TEXT NOT NULL,
   sender_device_id TEXT NOT NULL,
+  envelope_type INTEGER NOT NULL,
+  ciphertext TEXT,
   body_json TEXT NOT NULL,
-  sent_at INTEGER NOT NULL,
+  sent_at TEXT NOT NULL,
   state TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages (conversation_id, sent_at);
+CREATE INDEX IF NOT EXISTS idx_messages_server_id ON messages (server_message_id);
 CREATE TABLE IF NOT EXISTS processed_envelopes (
   envelope_id TEXT PRIMARY KEY NOT NULL,
+  message_id TEXT NOT NULL,
   processed_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS secure_state (
