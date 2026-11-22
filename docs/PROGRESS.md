@@ -143,7 +143,22 @@ A task is checked only after its verification command passes, lint passes, tests
 ## P7 — Encrypted media
 
 - [ ] P7-T1 — Backend: attachments create/complete/get with presigned URLs, membership checks, expiry job
-- [ ] P7-T2 — Client media crypto (Section 11.6) in `packages/crypto`
+- [x] P7-T2 — Client media crypto (Section 11.6) in `packages/crypto`
+
+> Verification note (P7-T1): implementation and Docker-backed integration test are in
+> place. `gofmt`, `go mod tidy`, `go test ./...`, `go vet ./...`,
+> `go test -tags=integration -run '^$' ./...`, `go run ./cmd/openapi-validate
+> openapi/openapi.yaml`, and `golangci-lint run --concurrency=1 --timeout=15m ./...`
+> all pass (0 issues). The integration test itself has not been executed yet: Docker
+> container startup is deferred while the Android Gradle build uses the remaining
+> system memory. P7-T1 stays unchecked until that test is observed passing.
+
+> Verification note (P7-T2): `packages/crypto` now provides AES-256-GCM media
+> encryption with a fresh 32-byte key and 12-byte IV, `iv || ct || tag` output,
+> SHA-256 verification, and base64 helpers. `pnpm --filter @nova/crypto test`
+> passes 11 tests across 2 files, including round trip, wrong-key rejection, and
+> hash-mismatch rejection. `pnpm --filter @nova/crypto typecheck`, targeted
+> ESLint, and Prettier checks pass.
 - [ ] P7-T3 — Web + mobile: send/receive images, files, voice-note (record → encrypt → send) with previews
 - [ ] P7-T4 — Inspect MinIO object: confirm ciphertext only (test compares bytes against plaintext)
 
