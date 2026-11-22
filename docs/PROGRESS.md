@@ -81,7 +81,7 @@ A task is checked only after its verification command passes, lint passes, tests
 
 - [ ] P6-T1 — Expo dev-build scaffold, Expo Router tabs, tokens, API client
 - [x] P6-T2 — Auth screens + SecureStore session handling
-- [ ] P6-T3 — Device registration, key storage, SQLite local store
+- [x] P6-T3 — Device registration, key storage, SQLite local store
 - [ ] P6-T4 — WS manager (foreground/background aware), chat list, chat screen
 - [ ] P6-T5 — Settings: devices, security, privacy, app lock
 - [ ] P6-T6 — Push registration with log-only provider; generic payload assertion
@@ -100,6 +100,13 @@ A task is checked only after its verification command passes, lint passes, tests
 > register → verify → ios-client login → refresh rotation → authenticated request.
 > The script's on-device checklist still needs the app boot deferred with P6-T1;
 > complete it when the Android build is resumed.
+>
+> Verification note (P6-T3): Jest passes (35 tests across 8 suites) covering device-id
+> dedupe, base64 public-key encoding, device-only keystore options, the Section 12.3
+> SQLite schema, and AES-GCM encrypted state round-trip/tamper failure. Root gates
+> `pnpm lint`, `pnpm test`, and `pnpm typecheck` all pass. Device provisioning is wired
+> into the authenticated root layout; it still needs the deferred app boot for an
+> on-device check alongside P6-T1/P6-T2.
 
 ## P7 — Encrypted media
 
