@@ -9,6 +9,7 @@ import { observeContactDevices } from '@/features/devices/identity';
 import { api } from '@/lib/api/client';
 import { bytesToBase64 } from '@/lib/crypto/encoding';
 import { aadFor, getCrypto, toEngineBundle } from './crypto';
+import { textBody } from './message-body';
 
 /** Section 11.7 limits device_mismatch rebuilds to three attempts. */
 export const MAX_SEND_ATTEMPTS = 3;
@@ -53,7 +54,7 @@ function isDeviceMismatch(error: unknown): error is ApiError {
  * devices, establish a session per device, encrypt with device-specific AAD,
  * and rebuild on 409 device_mismatch (at most MAX_SEND_ATTEMPTS times).
  */
-export async function sendTextMessage(
+export function sendTextMessage(
   params: {
     conversation: Conversation;
     text: string;
@@ -63,9 +64,26 @@ export async function sendTextMessage(
   },
   deps: SendDependencies = defaultDependencies,
 ): Promise<SendResult> {
+  return sendEncryptedBody({ ...params, bodyJson: textBody(params.text) }, deps);
+}
+
+/**
+ * Send an already-serialized Section 11.5 payload. Media callers build the
+ * body with `mediaBody()` after uploading ciphertext; the API never sees keys.
+ */
+export async function sendEncryptedBody(
+  params: {
+    conversation: Conversation;
+    bodyJson: string;
+    localDeviceId: string;
+    currentUserId: string;
+    clientMessageId?: string;
+  },
+  deps: SendDependencies = defaultDependencies,
+): Promise<SendResult> {
   const clientMessageId = params.clientMessageId ?? deps.newId();
   const { engine } = await deps.getCrypto();
-  const plaintext = utf8(params.text);
+  const plaintext = utf8(params.bodyJson);
 
   // The caller may be absent from the member list returned by older servers;
   // including it is required to reach the caller's own other devices.

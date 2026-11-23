@@ -5,8 +5,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { mobileSessionApi } from '@/api/client';
-import { parseBody, textBody } from '@/chat/message-body';
-import { sendTextMessage } from '@/chat/send';
+import { mediaBody, parseBody, textBody } from '@/chat/message-body';
+import { MediaPreview } from '@/chat/media-preview';
+import { uploadEncryptedFile, type PickedFile } from '@/chat/media';
+import { pickDocument, pickImage } from '@/chat/pickers';
+import { sendEncryptedBody } from '@/chat/send';
+import { useVoiceRecorder } from '@/chat/voice';
 import { setActiveConversation, subscribeChatEvents } from '@/chat/events';
 import { useDevice } from '@/devices/device-store';
 import {
@@ -31,6 +35,7 @@ export default function ChatScreen(): React.JSX.Element {
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const listRef = useRef<FlatList<LocalMessage>>(null);
 
   const refresh = useCallback(async () => {
@@ -96,40 +101,117 @@ export default function ChatScreen(): React.JSX.Element {
     };
   }, [conversationId, refresh]);
 
+  const sendBody = useCallback(
+    async (bodyJson: string): Promise<void> => {
+      if (conversation === null || deviceId === null || user === null) {
+        setNotice('This device is not ready yet. Please wait and try again.');
+        return;
+      }
+      const clientMessageId = randomUUID();
+      setNotice(null);
+      await storeOutgoingMessage({
+        clientMessageId,
+        conversationId,
+        senderUserId: user.id,
+        senderDeviceId: deviceId,
+        bodyJson,
+        sentAt: new Date().toISOString(),
+      });
+      await refresh();
+      try {
+        const result = await sendEncryptedBody({
+          conversation,
+          bodyJson,
+          localDeviceId: deviceId,
+          currentUserId: user.id,
+          clientMessageId,
+        });
+        await markMessageSent(clientMessageId, result.messageId);
+        await reconcileMeta();
+      } catch (err) {
+        await markMessageFailed(clientMessageId);
+        setNotice(err instanceof Error ? err.message : 'Message could not be sent.');
+      }
+      await refresh();
+    },
+    [conversation, conversationId, deviceId, user, reconcileMeta, refresh],
+  );
+
   async function send(): Promise<void> {
     const text = draft.trim();
     if (text === '' || conversation === null || deviceId === null || user === null) {
       setNotice('This device is not ready yet. Please wait and try again.');
       return;
     }
-    const clientMessageId = randomUUID();
-    const bodyJson = textBody(text);
     setDraft('');
-    setNotice(null);
-    await storeOutgoingMessage({
-      clientMessageId,
-      conversationId,
-      senderUserId: user.id,
-      senderDeviceId: deviceId,
-      bodyJson,
-      sentAt: new Date().toISOString(),
-    });
-    await refresh();
+    setBusy(true);
     try {
-      const result = await sendTextMessage({
-        conversation,
-        text,
-        localDeviceId: deviceId,
-        currentUserId: user.id,
-        clientMessageId,
-      });
-      await markMessageSent(clientMessageId, result.messageId);
-      await reconcileMeta();
-    } catch (err) {
-      await markMessageFailed(clientMessageId);
-      setNotice(err instanceof Error ? err.message : 'Message could not be sent.');
+      await sendBody(textBody(text));
+    } finally {
+      setBusy(false);
     }
-    await refresh();
+  }
+
+  const sendMedia = useCallback(
+    async (file: PickedFile): Promise<void> => {
+      if (conversation === null) {
+        setNotice('This device is not ready yet. Please wait and try again.');
+        return;
+      }
+      setBusy(true);
+      setNotice(null);
+      try {
+        const metadata = await uploadEncryptedFile(mobileSessionApi.api, conversation.id, file);
+        await sendBody(mediaBody(metadata, file.type.startsWith('audio/') ? 'Voice note' : ''));
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : 'Attachment could not be sent.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [conversation, sendBody],
+  );
+
+  const voice = useVoiceRecorder(sendMedia);
+
+  async function pickAndSendImage(): Promise<void> {
+    setBusy(true);
+    try {
+      const file = await pickImage();
+      if (file !== null) {
+        await sendMedia(file);
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Image could not be selected.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pickAndSendDocument(): Promise<void> {
+    setBusy(true);
+    try {
+      const file = await pickDocument();
+      if (file !== null) {
+        await sendMedia(file);
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'File could not be selected.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleVoice(): Promise<void> {
+    try {
+      if (voice.recording) {
+        await voice.stop();
+      } else {
+        await voice.start();
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Voice note could not be recorded.');
+    }
   }
 
   return (
@@ -150,7 +232,7 @@ export default function ChatScreen(): React.JSX.Element {
         onScrollToIndexFailed={() => undefined}
         renderItem={({ item }) => {
           const mine = item.senderUserId === user?.id;
-          const body = parseBody(item.bodyJson);
+          const parsed = parseBody(item.bodyJson);
           return (
             <View
               style={[
@@ -161,7 +243,8 @@ export default function ChatScreen(): React.JSX.Element {
                 },
               ]}
             >
-              <Text style={{ color: mine ? '#FFFFFF' : theme.ink }}>{body?.text ?? ''}</Text>
+              {parsed?.type === 'media' ? <MediaPreview metadata={parsed.media} /> : null}
+              <Text style={{ color: mine ? '#FFFFFF' : theme.ink }}>{parsed?.body ?? ''}</Text>
               <Text style={{ fontSize: 10, opacity: 0.7, color: mine ? '#FFFFFF' : theme.muted }}>
                 {item.state}
               </Text>
@@ -170,6 +253,35 @@ export default function ChatScreen(): React.JSX.Element {
         }}
       />
       <View style={styles.composer}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Send image"
+          disabled={busy}
+          onPress={() => void pickAndSendImage()}
+          style={[styles.iconButton, { borderColor: theme.line }]}
+        >
+          <Text style={{ color: theme.accent }}>🖼</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Send file"
+          disabled={busy}
+          onPress={() => void pickAndSendDocument()}
+          style={[styles.iconButton, { borderColor: theme.line }]}
+        >
+          <Text style={{ color: theme.accent }}>📎</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={voice.recording ? 'Stop recording' : 'Record voice note'}
+          disabled={busy && !voice.recording}
+          onPress={() => void toggleVoice()}
+          style={[styles.iconButton, { borderColor: theme.line }]}
+        >
+          <Text style={{ color: voice.recording ? theme.danger : theme.accent }}>
+            {voice.recording ? '■' : '🎙'}
+          </Text>
+        </Pressable>
         <TextInput
           style={[styles.input, { borderColor: theme.line, color: theme.ink }]}
           value={draft}
@@ -179,6 +291,7 @@ export default function ChatScreen(): React.JSX.Element {
           onSubmitEditing={() => void send()}
         />
         <Pressable
+          disabled={busy || draft.trim() === ''}
           onPress={() => void send()}
           accessibilityRole="button"
           style={[styles.sendButton, { backgroundColor: theme.accent }]}
@@ -201,7 +314,15 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 17, fontWeight: '600', flexShrink: 1 },
   bubble: { maxWidth: '80%', borderRadius: 12, padding: 10, margin: 6 },
-  composer: { flexDirection: 'row', gap: 8, padding: 12, alignItems: 'center' },
+  composer: { flexDirection: 'row', gap: 6, padding: 12, alignItems: 'center' },
+  iconButton: {
+    width: 36,
+    height: 36,
+    borderWidth: 1,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   input: {
     flex: 1,
     borderWidth: 1,

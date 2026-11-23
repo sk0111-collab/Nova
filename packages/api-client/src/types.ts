@@ -166,6 +166,24 @@ export interface SendMessageResult {
   created_at: string;
 }
 
+/** Section 8.6: ciphertext-only attachment metadata. */
+export interface CreateAttachmentRequest {
+  conversation_id: string;
+  /** Ciphertext byte length (`iv || ct || tag`), at most 100 MiB. */
+  size: number;
+}
+
+export interface CreateAttachmentResponse {
+  attachment_id: string;
+  upload_url: string;
+  expires_in: number;
+}
+
+export interface AttachmentDownloadResponse {
+  download_url: string;
+  expires_in: number;
+}
+
 export interface RealtimeTicket {
   ticket: string;
   expires_in: number;

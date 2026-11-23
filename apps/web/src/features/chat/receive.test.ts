@@ -1,6 +1,7 @@
 import { utf8 } from '@nova/crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { EnvelopeFrame } from '@/lib/ws/frames';
+import { mediaBody, type MediaMetadata } from './message-body';
 import { receiveEnvelope, type ReceiveDependencies } from './receive';
 
 const frame: EnvelopeFrame = {
@@ -15,10 +16,19 @@ const frame: EnvelopeFrame = {
   created_at: '2026-01-01T00:00:00Z',
 };
 
-function harness(options: { hasSession?: boolean; decryptError?: boolean; active?: string } = {}) {
+function harness(
+  options: {
+    hasSession?: boolean;
+    decryptError?: boolean;
+    active?: string;
+    plaintext?: string;
+  } = {},
+) {
   const establish = vi.fn(async () => undefined);
   const decrypt = vi.fn(async () =>
-    options.decryptError ? Promise.reject(new Error('bad key')) : utf8('hello bob'),
+    options.decryptError
+      ? Promise.reject(new Error('bad key'))
+      : utf8(options.plaintext ?? 'hello bob'),
   );
   const bundles = vi.fn(async () => ({
     user_id: 'alice',
@@ -32,7 +42,7 @@ function harness(options: { hasSession?: boolean; decryptError?: boolean; active
       },
     ],
   }));
-  const store = vi.fn(async () => undefined);
+  const store = vi.fn(async (message: { bodyJson: string }) => message.bodyJson);
   const observeDevices = vi.fn(async () => [] as string[]);
   const markRead = vi.fn(async () => undefined);
   const emit = vi.fn();
@@ -70,6 +80,15 @@ function harness(options: { hasSession?: boolean; decryptError?: boolean; active
   return { deps, establish, decrypt, bundles, store, observeDevices, markRead, emit };
 }
 
+const media: MediaMetadata = {
+  attachment_id: 'att-1',
+  key: 'AAAA',
+  sha256: 'BBBB',
+  mime: 'image/png',
+  size: 64,
+  file_name: 'photo.png',
+};
+
 describe('receiveEnvelope', () => {
   it('establishes a session from the sender bundle, decrypts, and persists plaintext', async () => {
     const h = harness({ active: 'conv-1' });
@@ -95,11 +114,23 @@ describe('receiveEnvelope', () => {
     expect(h.store).toHaveBeenCalledWith(
       expect.objectContaining({
         messageId: 'msg-1',
-        bodyJson: JSON.stringify({ type: 'text', text: 'hello bob' }),
+        bodyJson: expect.stringContaining('"body":"hello bob"'),
       }),
     );
     expect(h.markRead).toHaveBeenCalledWith('conv-1', 'msg-1');
     expect(h.emit).toHaveBeenCalledWith({ kind: 'message', conversationId: 'conv-1' });
+  });
+
+  it('persists a Section 11.5 media payload without wrapping it as text', async () => {
+    const payload = mediaBody(media, 'look');
+    const h = harness({ hasSession: true, plaintext: payload });
+
+    await receiveEnvelope(frame, 'device-bob', h.deps);
+
+    const stored = h.store.mock.calls[0]?.[0] as { bodyJson: string };
+    expect(stored.bodyJson).toBe(payload);
+    expect(stored.bodyJson).toContain('"type":"media"');
+    expect(stored.bodyJson).toContain('"attachment_id":"att-1"');
   });
 
   it('reuses an existing session without refetching the bundle', async () => {
@@ -119,7 +150,7 @@ describe('receiveEnvelope', () => {
     await expect(receiveEnvelope(frame, 'device-bob', h.deps)).resolves.toBeUndefined();
     expect(h.store).toHaveBeenCalledWith(
       expect.objectContaining({
-        bodyJson: JSON.stringify({ type: 'system', text: "Couldn't decrypt this message" }),
+        bodyJson: JSON.stringify({ type: 'system', body: "Couldn't decrypt this message" }),
       }),
     );
     expect(h.markRead).toHaveBeenCalled();

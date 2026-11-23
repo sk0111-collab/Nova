@@ -7,6 +7,7 @@ import {
 import type { E2EEEngine, PreKeyBundle } from '@nova/crypto';
 import { utf8Decode } from '@nova/crypto';
 import type { LocalCrypto } from './crypto';
+import { parseBody } from './message-body';
 import { MAX_SEND_ATTEMPTS, sendTextMessage } from './send';
 
 function bundle(deviceId: string): BundlesResponse['devices'][number] {
@@ -92,9 +93,15 @@ describe('sendTextMessage', () => {
       createdAt: '2026-01-01T00:00:00Z',
       clientMessageId: 'client-1',
     });
-    expect(fake.encrypted).toEqual([
-      { deviceId: 'my-tablet', aad: 'my-phone>my-tablet', plaintext: 'hello' },
-      { deviceId: 'their-phone', aad: 'my-phone>their-phone', plaintext: 'hello' },
+    expect(
+      fake.encrypted.map(({ deviceId, aad, plaintext }) => ({
+        deviceId,
+        aad,
+        body: parseBody(plaintext)?.body,
+      })),
+    ).toEqual([
+      { deviceId: 'my-tablet', aad: 'my-phone>my-tablet', body: 'hello' },
+      { deviceId: 'their-phone', aad: 'my-phone>their-phone', body: 'hello' },
     ]);
     expect(fake.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({

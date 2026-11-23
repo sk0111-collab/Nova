@@ -7,7 +7,7 @@ import { storeIncomingMessage } from '@/lib/db/messages';
 import type { EnvelopeFrame } from '@/lib/ws/frames';
 import { aadFor, getCrypto, toEngineBundle } from './crypto';
 import { emitChatEvent, getActiveConversation } from './events';
-import { decryptFailureBody, textBody } from './message-body';
+import { decryptFailureBody, parseBody, textBody } from './message-body';
 
 export interface ReceiveDependencies {
   getCrypto: typeof getCrypto;
@@ -88,7 +88,10 @@ export async function receiveEnvelope(
       },
       aadFor(frame.sender_device_id, localDeviceId),
     );
-    bodyJson = textBody(utf8Decode(plaintext));
+    const decoded = utf8Decode(plaintext);
+    // P7 sends the full Section 11.5 JSON payload inside the E2EE envelope.
+    // Older P5 messages were raw text, so only wrap those when parsing fails.
+    bodyJson = parseBody(decoded) !== null ? decoded : textBody(decoded);
   } catch {
     bodyJson = decryptFailureBody();
   }

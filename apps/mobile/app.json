@@ -13,6 +13,17 @@
       "bundleIdentifier": "com.nova.app",
       "supportsTablet": true
     },
-    "plugins": ["expo-router", "expo-notifications"]
+    "plugins": [
+      "expo-router",
+      "expo-notifications",
+      "expo-image-picker",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Nova to record voice notes.",
+          "recordAudioAndroid": true
+        }
+      ]
+    ]
   }
 }

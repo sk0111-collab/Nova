@@ -1,7 +1,10 @@
 import { ApiError } from './errors';
 import type {
+  AttachmentDownloadResponse,
   BundlesResponse,
   ClientKind,
+  CreateAttachmentRequest,
+  CreateAttachmentResponse,
   Conversation,
   Device,
   DeviceBundle,
@@ -346,6 +349,23 @@ export class ApiClient {
       auth: true,
       body: { conversation_id: conversationId, up_to_message_id: upToMessageId },
     });
+  }
+
+  // ---- Encrypted attachments (Section 8.6) ----
+
+  createAttachment(input: CreateAttachmentRequest): Promise<CreateAttachmentResponse> {
+    return this.request('/attachments', { method: 'POST', auth: true, body: input });
+  }
+
+  completeAttachment(id: string): Promise<void> {
+    return this.request(`/attachments/${encodeURIComponent(id)}/complete`, {
+      method: 'POST',
+      auth: true,
+    });
+  }
+
+  getAttachment(id: string): Promise<AttachmentDownloadResponse> {
+    return this.request(`/attachments/${encodeURIComponent(id)}`, { auth: true });
   }
 
   // ---- Realtime ----

@@ -1,7 +1,7 @@
 import type { BundlesResponse } from '@nova/api-client';
 import type { E2EEEngine, PreKeyBundle } from '@nova/crypto';
 import { utf8, utf8Decode } from '@nova/crypto';
-import { parseBody } from './message-body';
+import { mediaBody, parseBody, type MediaMetadata } from './message-body';
 import { receiveEnvelope } from './receive';
 import type { EnvelopeFrame } from '@/ws/frames';
 
@@ -53,6 +53,15 @@ function setup(hasSession: boolean, decryptImpl?: () => Uint8Array) {
   return { getCrypto, bundles, store, markRead, emit, established };
 }
 
+const metadata: MediaMetadata = {
+  attachment_id: 'att-1',
+  key: 'AAAA',
+  sha256: 'BBBB',
+  mime: 'image/png',
+  size: 64,
+  file_name: 'photo.png',
+};
+
 describe('receiveEnvelope', () => {
   it('establishes a session from the bundle, decrypts, persists and emits', async () => {
     const fake = setup(false);
@@ -75,12 +84,34 @@ describe('receiveEnvelope', () => {
       }),
     );
     const stored = fake.store.mock.calls[0]?.[0] as { bodyJson: string };
-    expect(parseBody(stored.bodyJson)).toEqual({
+    expect(parseBody(stored.bodyJson)).toMatchObject({
       type: 'text',
-      text: ' decrypted-with-their-phone>my-phone',
+      body: ' decrypted-with-their-phone>my-phone',
     });
     expect(fake.emit).toHaveBeenCalledWith({ kind: 'message', conversationId: 'conv-1' });
     expect(fake.markRead).not.toHaveBeenCalled();
+  });
+
+  it('persists a Section 11.5 media payload without wrapping it as text', async () => {
+    const payload = mediaBody(metadata, 'look');
+    const fake = setup(true, () => utf8(payload));
+
+    await receiveEnvelope(frame(), 'my-phone', {
+      getCrypto: fake.getCrypto,
+      bundles: fake.bundles,
+      store: fake.store,
+      markRead: fake.markRead,
+      activeConversation: () => null,
+      emit: fake.emit,
+    });
+
+    const stored = fake.store.mock.calls[0]?.[0] as { bodyJson: string };
+    expect(stored.bodyJson).toBe(payload);
+    expect(parseBody(stored.bodyJson)).toMatchObject({
+      type: 'media',
+      body: 'look',
+      media: metadata,
+    });
   });
 
   it('stores a decrypt-failure placeholder so the envelope can be acked', async () => {
@@ -100,7 +131,7 @@ describe('receiveEnvelope', () => {
     const stored = fake.store.mock.calls[0]?.[0] as { bodyJson: string };
     expect(parseBody(stored.bodyJson)).toMatchObject({
       type: 'system',
-      text: "Couldn't decrypt this message",
+      body: "Couldn't decrypt this message",
     });
   });
 

@@ -1,6 +1,7 @@
 'use client';
 
 import type { LocalMessage, MessageState } from '@/lib/db/messages';
+import { MediaPreview } from './media-preview';
 import { parseBody } from './message-body';
 
 const TICK_LABELS: Record<MessageState, string> = {
@@ -46,10 +47,11 @@ export function MessageBubble({
   isMine: boolean;
   onRetry?: (message: LocalMessage) => void;
 }) {
-  const body = parseBody(message.bodyJson);
-  const text = body?.text ?? '';
+  const parsed = parseBody(message.bodyJson);
+  const text = parsed?.body ?? '';
+  const previewLabel = parsed?.type === 'media' ? parsed.media.file_name : text;
 
-  if (body?.type === 'system') {
+  if (parsed?.type === 'system') {
     return (
       <article className="system-message" role="status">
         {text}
@@ -60,9 +62,10 @@ export function MessageBubble({
   return (
     <article
       className={`bubble ${isMine ? 'bubble-mine' : 'bubble-theirs'}`}
-      aria-label={`${isMine ? 'You' : 'Contact'} said: ${text}`}
+      aria-label={`${isMine ? 'You' : 'Contact'} sent: ${previewLabel}`}
     >
-      <div className="bubble-text">{text}</div>
+      {parsed?.type === 'media' ? <MediaPreview metadata={parsed.media} /> : null}
+      {text !== '' ? <div className="bubble-text">{text}</div> : null}
       <div className="bubble-meta">
         {isMine ? <Ticks state={message.state} /> : null}
         <time dateTime={message.sentAt}>{formatTime(message.sentAt)}</time>

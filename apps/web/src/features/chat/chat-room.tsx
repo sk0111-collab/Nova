@@ -25,9 +25,10 @@ import {
 } from '@/lib/db/messages';
 import { Composer } from './composer';
 import { emitChatEvent, setActiveConversation, subscribeChatEvents } from './events';
+import { uploadEncryptedFile } from './media';
 import { MessageBubble } from './message-bubble';
-import { parseBody, textBody } from './message-body';
-import { sendTextMessage } from './send';
+import { mediaBody, textBody } from './message-body';
+import { sendEncryptedBody } from './send';
 
 type LoadState = 'loading' | 'ready' | 'error';
 
@@ -167,13 +168,12 @@ export function ChatRoom({ conversationId }: { conversationId: string }) {
     };
   }, [conversationId, reconcileMeta, refreshMessages, refreshSafetyNumber, user?.id]);
 
-  async function send(text: string, retryOf?: LocalMessage) {
+  async function sendBody(bodyJson: string, retryOf?: LocalMessage) {
     if (conversation === null || deviceId === null || user === null) {
       setNotice('This device is not ready yet. Please wait and try again.');
       return;
     }
     const clientMessageId = retryOf?.id ?? crypto.randomUUID();
-    const bodyJson = retryOf?.bodyJson ?? textBody(text);
     const sentAt = retryOf?.sentAt ?? new Date().toISOString();
     setNotice(null);
 
@@ -192,9 +192,9 @@ export function ChatRoom({ conversationId }: { conversationId: string }) {
     await refreshMessages();
 
     try {
-      const result = await sendTextMessage({
+      const result = await sendEncryptedBody({
         conversation,
-        text: parseBody(bodyJson)?.text ?? '',
+        bodyJson,
         localDeviceId: deviceId,
         currentUserId: user.id,
         clientMessageId,
@@ -206,6 +206,24 @@ export function ChatRoom({ conversationId }: { conversationId: string }) {
       setNotice(err instanceof Error ? err.message : 'Message could not be sent.');
     }
     await refreshMessages();
+  }
+
+  async function send(text: string, retryOf?: LocalMessage) {
+    await sendBody(retryOf?.bodyJson ?? textBody(text), retryOf);
+  }
+
+  async function sendFile(file: File) {
+    if (conversation === null || user === null) {
+      setNotice('This device is not ready yet. Please wait and try again.');
+      return;
+    }
+    setNotice(null);
+    try {
+      const metadata = await uploadEncryptedFile(api, conversation.id, file);
+      await sendBody(mediaBody(metadata));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Attachment could not be sent.');
+    }
   }
 
   async function verifyIdentityAlert() {
@@ -296,7 +314,11 @@ export function ChatRoom({ conversationId }: { conversationId: string }) {
             </div>
           )}
 
-          <Composer onSend={(text) => send(text)} disabled={loadState !== 'ready'} />
+          <Composer
+            onSend={(text) => send(text)}
+            onSendFile={(file) => sendFile(file)}
+            disabled={loadState !== 'ready'}
+          />
         </section>
       </div>
 

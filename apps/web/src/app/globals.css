@@ -304,6 +304,42 @@ button {
   font-size: 22px;
 }
 
+/* ---- Encrypted media previews (P7-T3) ---- */
+
+.bubble-text {
+  white-space: pre-wrap;
+}
+
+.media-image {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 10px;
+  margin-bottom: var(--space-2);
+}
+
+.media-audio {
+  display: block;
+  width: min(280px, 100%);
+  margin-bottom: var(--space-2);
+}
+
+.media-file,
+.media-loading,
+.media-error {
+  display: inline-block;
+  margin-bottom: var(--space-2);
+  font-size: 13px;
+}
+
+.media-file {
+  color: inherit;
+}
+
+.media-error {
+  color: var(--danger, #b42318);
+}
+
 /* ---- Identity & device changes (P5-T8) ---- */
 
 .system-message {

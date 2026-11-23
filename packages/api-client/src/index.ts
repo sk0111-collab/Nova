@@ -2,8 +2,11 @@ export { ApiClient, isLoginSuccess, isMfaRequired } from './client';
 export type { ApiClientOptions, TokenProvider } from './client';
 export { ApiError, isApiError } from './errors';
 export type {
+  AttachmentDownloadResponse,
   BundlesResponse,
   ClientKind,
+  CreateAttachmentRequest,
+  CreateAttachmentResponse,
   Conversation,
   ConversationMember,
   Device,
