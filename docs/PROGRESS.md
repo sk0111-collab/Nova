@@ -142,16 +142,16 @@ A task is checked only after its verification command passes, lint passes, tests
 
 ## P7 — Encrypted media
 
-- [ ] P7-T1 — Backend: attachments create/complete/get with presigned URLs, membership checks, expiry job
+- [x] P7-T1 — Backend: attachments create/complete/get with presigned URLs, membership checks, expiry job
 - [x] P7-T2 — Client media crypto (Section 11.6) in `packages/crypto`
 
 > Verification note (P7-T1): implementation and Docker-backed integration test are in
-> place. `gofmt`, `go mod tidy`, `go test ./...`, `go vet ./...`,
-> `go test -tags=integration -run '^$' ./...`, `go run ./cmd/openapi-validate
-> openapi/openapi.yaml`, and `golangci-lint run --concurrency=1 --timeout=15m ./...`
-> all pass (0 issues). The integration test itself has not been executed yet: Docker
-> container startup is deferred while the Android Gradle build uses the remaining
-> system memory. P7-T1 stays unchecked until that test is observed passing.
+> place. `gofmt`, `go test ./...`, `go vet ./...`,
+> `golangci-lint run --concurrency=1 --timeout=15m ./...`, and
+> `go run ./cmd/openapi-validate openapi/openapi.yaml` all pass (0 issues).
+> `make test-integration` passes with the detached worker paused so it cannot drain
+> the test outbox early. `TestAttachmentLifecycle` also passes verbosely with the
+> repo env loaded; it asserts non-members get 404 on create and download.
 
 > Verification note (P7-T2): `packages/crypto` now provides AES-256-GCM media
 > encryption with a fresh 32-byte key and 12-byte IV, `iv || ct || tag` output,
@@ -159,8 +159,21 @@ A task is checked only after its verification command passes, lint passes, tests
 > passes 11 tests across 2 files, including round trip, wrong-key rejection, and
 > hash-mismatch rejection. `pnpm --filter @nova/crypto typecheck`, targeted
 > ESLint, and Prettier checks pass.
-- [ ] P7-T3 — Web + mobile: send/receive images, files, voice-note (record → encrypt → send) with previews
-- [ ] P7-T4 — Inspect MinIO object: confirm ciphertext only (test compares bytes against plaintext)
+
+- [x] P7-T3 — Web + mobile: send/receive images, files, voice-note (record → encrypt → send) with previews
+- [x] P7-T4 — Inspect MinIO object: confirm ciphertext only (test compares bytes against plaintext)
+
+> Verification note (P7-T3): web and mobile send/receive images, files, and voice
+> notes with previews. `pnpm lint`, `pnpm typecheck`, and `pnpm test` pass (web 46
+> tests, mobile 75 tests, crypto 11 tests). `apps/web/e2e/media.spec.ts` passed on a
+> clean first attempt against detached `next dev` (`1 passed (9.3m)`): it checks a
+> byte-for-byte plaintext download, a decoded 1px image preview, and an audio preview.
+
+> Verification note (P7-T4): `TestMinIOStoresCiphertextOnly` uploads a known
+> plaintext encrypted as `iv || ct || tag`, reads the object back from real MinIO,
+> and asserts the stored bytes equal the ciphertext and contain no plaintext byte
+> sequence. It passes with the repo env loaded:
+> `--- PASS: TestMinIOStoresCiphertextOnly (3.39s)`.
 
 **DoD P7:** images/files arrive intact; stored objects are unreadable.
 
