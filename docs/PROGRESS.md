@@ -180,7 +180,7 @@ A task is checked only after its verification command passes, lint passes, tests
 ## P8 — Social
 
 - [x] P8-T1 — Profiles, avatar upload, visibility (public/private)
-- [ ] P8-T2 — Follow / unfollow / requests / accept / reject; block/unblock
+- [x] P8-T2 — Follow / unfollow / requests / accept / reject; block/unblock
 - [ ] P8-T3 — Public media upload + magic-byte verification
 - [ ] P8-T4 — Posts CRUD, hashtags, likes, comments, counters, notifications
 - [ ] P8-T5 — Home feed + explore feed (cursor pagination, block filtering)
@@ -203,6 +203,27 @@ A task is checked only after its verification command passes, lint passes, tests
 > is `A` and returns 200 for a suspended account, while PATCH `/users/me` is `A S`
 > and returns 403. Root `pnpm lint`, `pnpm typecheck`, and `pnpm test` pass (web 46,
 > mobile 75, crypto 11).
+
+> Verification note (P8-T2): follow/unfollow, follow requests with accept/reject,
+> block/unblock, and the `/follow-requests` and `/blocks` lists are implemented
+> with server-side identity, parameterized SQL, and block filtering. Public
+> targets follow as `accepted`, private targets as `pending`; blocked, deleted,
+> and non-pending targets return 404; self-follow returns 400
+> `validation_failed`. Notifications are deferred as agreed. `gofmt -l .` is
+> empty; `go test ./...`, `go vet ./...`, and
+> `golangci-lint run --concurrency=1 --timeout=15m ./...` pass (0 issues);
+> `go run ./cmd/openapi-validate openapi/openapi.yaml` reports
+> `openapi/openapi.yaml is valid`. Root `pnpm lint`, `pnpm typecheck`, and
+> `pnpm test` pass (web 46, mobile 75, crypto 11). `make test-integration`
+> passes with the detached worker paused (`INTEGRATION_EXIT=0`; every package
+> ok, including nine new `internal/users` follow/block tests). The first two
+> full-suite attempts were environment flakes unrelated to application code:
+> a Testcontainers Postgres readiness timeout and a stale unsent test-email
+> backlog in `email_outbox`; after deleting only unsent `@example.test` /
+> `@example.com` rows, the suite passed cleanly. The detached worker was
+> restarted afterward with a live `worker.exe` process and a fresh
+> `worker started` log line. No `outbox_publisher republished events` line was
+> emitted on the final restart because the unpublished outbox count was 0.
 
 **DoD P8:** full social loop works across web and mobile; every endpoint has BOLA tests per Section 9.3.
 

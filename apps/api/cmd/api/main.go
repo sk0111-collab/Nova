@@ -94,7 +94,9 @@ func run() error {
 		realtimeServer.NewHandler(identity.RequireAuth),
 		messaging.NewReceiptsHandler(messagingService, identity.RequireAuth),
 		notifications.NewHandler(pushService, identity.RequireAuth),
-		media.NewHandler(mediaService, identity.RequireAuth))
+		media.NewHandler(mediaService, identity.RequireAuth),
+		users.NewFollowRequestsHandler(profiles, identity.RequireAuth),
+		users.NewBlocksHandler(profiles, identity.RequireAuth))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,

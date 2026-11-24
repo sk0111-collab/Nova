@@ -56,6 +56,31 @@ export interface User extends PublicUser {
 /** Follow state returned on P8 profile reads. */
 export type FollowStatus = 'self' | 'none' | 'pending' | 'accepted';
 
+export interface FollowStatusResponse {
+  follow_status: FollowStatus;
+}
+
+export interface FollowRequest {
+  follower_id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string;
+  created_at: string;
+}
+
+export interface FollowRequestList {
+  items: FollowRequest[];
+}
+
+export interface BlockEntry {
+  blocked_id: string;
+  created_at: string;
+}
+
+export interface BlockList {
+  items: BlockEntry[];
+}
+
 export interface AvatarUploadRequest {
   content_type: 'image/jpeg' | 'image/png' | 'image/webp';
   size: number;

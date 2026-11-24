@@ -8,8 +8,11 @@ import type {
   CreateAttachmentRequest,
   CreateAttachmentResponse,
   Conversation,
+  BlockList,
   Device,
   DeviceBundle,
+  FollowRequestList,
+  FollowStatusResponse,
   FullPublicProfile,
   LoginResult,
   LoginSuccess,
@@ -292,6 +295,47 @@ export class ApiClient {
 
   profileByID(id: string): Promise<FullPublicProfile | PublicProfile> {
     return this.request(`/users/${encodeURIComponent(id)}`, { auth: true });
+  }
+
+  followUser(id: string): Promise<FollowStatusResponse> {
+    return this.request(`/users/${encodeURIComponent(id)}/follow`, { method: 'POST', auth: true });
+  }
+
+  unfollowUser(id: string): Promise<void> {
+    return this.request(`/users/${encodeURIComponent(id)}/follow`, {
+      method: 'DELETE',
+      auth: true,
+    });
+  }
+
+  followRequests(): Promise<FollowRequestList> {
+    return this.request('/follow-requests', { auth: true });
+  }
+
+  acceptFollowRequest(followerID: string): Promise<FollowStatusResponse> {
+    return this.request(`/follow-requests/${encodeURIComponent(followerID)}/accept`, {
+      method: 'POST',
+      auth: true,
+    });
+  }
+
+  rejectFollowRequest(followerID: string): Promise<void> {
+    return this.request(`/follow-requests/${encodeURIComponent(followerID)}/reject`, {
+      method: 'POST',
+      auth: true,
+    });
+  }
+
+  blockUser(id: string): Promise<void> {
+    return this.request(`/users/${encodeURIComponent(id)}/block`, { method: 'POST', auth: true });
+  }
+
+  unblockUser(id: string): Promise<void> {
+    return this.request(`/users/${encodeURIComponent(id)}/block`, { method: 'DELETE', auth: true });
+  }
+
+  blocks(): Promise<BlockList> {
+    return this.request('/blocks', { auth: true });
   }
 
   // ---- Devices & keys ----

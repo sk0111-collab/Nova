@@ -24,6 +24,12 @@ var (
 	ErrInvalidPassword = auth.ErrInvalidCredentials
 	// ErrInvalidAvatar is returned for disallowed avatar types, sizes, or keys.
 	ErrInvalidAvatar = errors.New("invalid avatar")
+	// ErrSelfFollow is returned when a user tries to follow themselves.
+	ErrSelfFollow = errors.New("cannot follow yourself")
+	// ErrSelfBlock is returned when a user tries to block themselves.
+	ErrSelfBlock = errors.New("cannot block yourself")
+	// ErrNoPendingRequest is returned when there is no pending follow request.
+	ErrNoPendingRequest = errors.New("no pending follow request")
 )
 
 const (
@@ -107,6 +113,21 @@ type FullPublicProfile struct {
 	Bio       string        `json:"bio"`
 	Counts    ProfileCounts `json:"counts"`
 	CreatedAt time.Time     `json:"created_at"`
+}
+
+// FollowRequest is an incoming pending follow request.
+type FollowRequest struct {
+	FollowerID  string    `json:"follower_id"`
+	Username    string    `json:"username"`
+	DisplayName string    `json:"display_name"`
+	AvatarURL   string    `json:"avatar_url"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// BlockEntry is a blocked user entry.
+type BlockEntry struct {
+	BlockedID string    `json:"blocked_id"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Service owns profile reads and updates.
@@ -310,6 +331,287 @@ func (s *Service) load(ctx context.Context, q querier, id uuid.UUID) (*Profile, 
 	profile.CreatedAt = createdAt
 	profile.Counts = ProfileCounts{Followers: followers, Following: following, Posts: posts}
 	return &profile, nil
+}
+
+// Follow creates or returns an existing follow relationship.
+func (s *Service) Follow(ctx context.Context, callerID, targetID string) (string, error) {
+	caller, ok := parseUserID(callerID)
+	if !ok {
+		return "", ErrUserNotFound
+	}
+	target, ok := parseUserID(targetID)
+	if !ok {
+		return "", ErrUserNotFound
+	}
+	if caller == target {
+		return "", ErrSelfFollow
+	}
+
+	var visibility, userStatus string
+	err := s.DB.Pool.QueryRow(ctx, `SELECT visibility, status FROM users WHERE id = $1`, target).
+		Scan(&visibility, &userStatus)
+	if errors.Is(err, pgx.ErrNoRows) || userStatus == "deleted" {
+		return "", ErrUserNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("load follow target: %w", err)
+	}
+
+	var blocked bool
+	if err := s.DB.Pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM blocks
+			WHERE (blocker_id = $1 AND blocked_id = $2)
+			   OR (blocker_id = $2 AND blocked_id = $1))`, caller, target).Scan(&blocked); err != nil {
+		return "", fmt.Errorf("check follow block: %w", err)
+	}
+	if blocked {
+		return "", ErrUserNotFound
+	}
+
+	var existing string
+	err = s.DB.Pool.QueryRow(ctx, `SELECT status FROM follows WHERE follower_id = $1 AND followee_id = $2`, caller, target).
+		Scan(&existing)
+	if err == nil {
+		return existing, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("load existing follow: %w", err)
+	}
+
+	status := "accepted"
+	if visibility == "private" {
+		status = "pending"
+	}
+	tag, err := s.DB.Pool.Exec(ctx, `
+		INSERT INTO follows (follower_id, followee_id, status) VALUES ($1, $2, $3)
+		ON CONFLICT (follower_id, followee_id) DO NOTHING`, caller, target, status)
+	if err != nil {
+		return "", fmt.Errorf("insert follow: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		// Concurrent insert; return current status.
+		if err := s.DB.Pool.QueryRow(ctx, `SELECT status FROM follows WHERE follower_id = $1 AND followee_id = $2`, caller, target).Scan(&existing); err != nil {
+			return "", fmt.Errorf("load follow status: %w", err)
+		}
+		return existing, nil
+	}
+	return status, nil
+}
+
+// Unfollow removes the caller's follow relationship (pending or accepted).
+func (s *Service) Unfollow(ctx context.Context, callerID, targetID string) error {
+	caller, ok := parseUserID(callerID)
+	if !ok {
+		return ErrUserNotFound
+	}
+	target, ok := parseUserID(targetID)
+	if !ok {
+		return ErrUserNotFound
+	}
+	var userStatus string
+	err := s.DB.Pool.QueryRow(ctx, `SELECT status FROM users WHERE id = $1`, target).Scan(&userStatus)
+	if errors.Is(err, pgx.ErrNoRows) || userStatus == "deleted" {
+		return ErrUserNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load unfollow target: %w", err)
+	}
+	if _, err := s.DB.Pool.Exec(ctx, `DELETE FROM follows WHERE follower_id = $1 AND followee_id = $2`, caller, target); err != nil {
+		return fmt.Errorf("delete follow: %w", err)
+	}
+	return nil
+}
+
+// ListFollowRequests returns incoming pending follow requests for the caller.
+func (s *Service) ListFollowRequests(ctx context.Context, callerID string) ([]FollowRequest, error) {
+	caller, ok := parseUserID(callerID)
+	if !ok {
+		return nil, ErrUserNotFound
+	}
+	rows, err := s.DB.Pool.Query(ctx, `
+		SELECT f.follower_id, u.username, p.display_name, p.avatar_key, f.created_at
+		FROM follows f
+		JOIN users u ON u.id = f.follower_id
+		JOIN user_profiles p ON p.user_id = f.follower_id
+		WHERE f.followee_id = $1 AND f.status = 'pending' AND u.status <> 'deleted'
+		ORDER BY f.created_at ASC, f.follower_id ASC`, caller)
+	if err != nil {
+		return nil, fmt.Errorf("list follow requests: %w", err)
+	}
+	defer rows.Close()
+
+	result := []FollowRequest{}
+	for rows.Next() {
+		var (
+			followerID  uuid.UUID
+			username    string
+			displayName string
+			avatarKey   *string
+			createdAt   time.Time
+		)
+		if err := rows.Scan(&followerID, &username, &displayName, &avatarKey, &createdAt); err != nil {
+			return nil, fmt.Errorf("scan follow request: %w", err)
+		}
+		avatarURL := ""
+		if avatarKey != nil && s.blob != nil {
+			avatarURL = s.blob.PublicURL(*avatarKey)
+		}
+		result = append(result, FollowRequest{
+			FollowerID:  followerID.String(),
+			Username:    username,
+			DisplayName: displayName,
+			AvatarURL:   avatarURL,
+			CreatedAt:   createdAt,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate follow requests: %w", err)
+	}
+	return result, nil
+}
+
+// AcceptFollow accepts a pending follow request.
+func (s *Service) AcceptFollow(ctx context.Context, callerID, followerID string) (string, error) {
+	caller, ok := parseUserID(callerID)
+	if !ok {
+		return "", ErrUserNotFound
+	}
+	follower, ok := parseUserID(followerID)
+	if !ok {
+		return "", ErrUserNotFound
+	}
+
+	tag, err := s.DB.Pool.Exec(ctx, `
+		UPDATE follows SET status = 'accepted'
+		WHERE follower_id = $1 AND followee_id = $2 AND status = 'pending'`,
+		follower, caller)
+	if err != nil {
+		return "", fmt.Errorf("accept follow: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return "", ErrNoPendingRequest
+	}
+	return "accepted", nil
+}
+
+// RejectFollow rejects (deletes) a pending follow request.
+func (s *Service) RejectFollow(ctx context.Context, callerID, followerID string) error {
+	caller, ok := parseUserID(callerID)
+	if !ok {
+		return ErrUserNotFound
+	}
+	follower, ok := parseUserID(followerID)
+	if !ok {
+		return ErrUserNotFound
+	}
+
+	tag, err := s.DB.Pool.Exec(ctx, `
+		DELETE FROM follows
+		WHERE follower_id = $1 AND followee_id = $2 AND status = 'pending'`,
+		follower, caller)
+	if err != nil {
+		return fmt.Errorf("reject follow: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNoPendingRequest
+	}
+	return nil
+}
+
+// Block blocks a user and removes follows in both directions.
+func (s *Service) Block(ctx context.Context, callerID, targetID string) error {
+	caller, ok := parseUserID(callerID)
+	if !ok {
+		return ErrUserNotFound
+	}
+	target, ok := parseUserID(targetID)
+	if !ok {
+		return ErrUserNotFound
+	}
+	if caller == target {
+		return ErrSelfBlock
+	}
+
+	// target must exist and not deleted
+	var userStatus string
+	err := s.DB.Pool.QueryRow(ctx, `SELECT status FROM users WHERE id = $1`, target).Scan(&userStatus)
+	if errors.Is(err, pgx.ErrNoRows) || userStatus == "deleted" {
+		return ErrUserNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load block target: %w", err)
+	}
+
+	return s.DB.WithTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)
+			ON CONFLICT (blocker_id, blocked_id) DO NOTHING`, caller, target); err != nil {
+			return fmt.Errorf("insert block: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM follows WHERE (follower_id = $1 AND followee_id = $2) OR (follower_id = $2 AND followee_id = $1)`, caller, target); err != nil {
+			return fmt.Errorf("remove follows on block: %w", err)
+		}
+		return nil
+	})
+}
+
+// Unblock removes the caller's block.
+func (s *Service) Unblock(ctx context.Context, callerID, targetID string) error {
+	caller, ok := parseUserID(callerID)
+	if !ok {
+		return ErrUserNotFound
+	}
+	target, ok := parseUserID(targetID)
+	if !ok {
+		return ErrUserNotFound
+	}
+	var userStatus string
+	err := s.DB.Pool.QueryRow(ctx, `SELECT status FROM users WHERE id = $1`, target).Scan(&userStatus)
+	if errors.Is(err, pgx.ErrNoRows) || userStatus == "deleted" {
+		return ErrUserNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load unblock target: %w", err)
+	}
+	if _, err := s.DB.Pool.Exec(ctx, `DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2`, caller, target); err != nil {
+		return fmt.Errorf("delete block: %w", err)
+	}
+	return nil
+}
+
+// ListBlocks returns the caller's blocks.
+func (s *Service) ListBlocks(ctx context.Context, callerID string) ([]BlockEntry, error) {
+	caller, ok := parseUserID(callerID)
+	if !ok {
+		return nil, ErrUserNotFound
+	}
+	rows, err := s.DB.Pool.Query(ctx, `
+		SELECT blocked_id, created_at FROM blocks
+		WHERE blocker_id = $1
+		ORDER BY created_at ASC, blocked_id ASC`, caller)
+	if err != nil {
+		return nil, fmt.Errorf("list blocks: %w", err)
+	}
+	defer rows.Close()
+
+	result := []BlockEntry{}
+	for rows.Next() {
+		var (
+			blockedID uuid.UUID
+			createdAt time.Time
+		)
+		if err := rows.Scan(&blockedID, &createdAt); err != nil {
+			return nil, fmt.Errorf("scan block: %w", err)
+		}
+		result = append(result, BlockEntry{
+			BlockedID: blockedID.String(),
+			CreatedAt: createdAt,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate blocks: %w", err)
+	}
+	return result, nil
 }
 
 // AvatarUpload creates a presigned PUT for a key structurally owned by caller.

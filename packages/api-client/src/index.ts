@@ -4,6 +4,8 @@ export { ApiError, isApiError } from './errors';
 export type {
   AttachmentDownloadResponse,
   AvatarUploadRequest,
+  BlockEntry,
+  BlockList,
   AvatarUploadResponse,
   BundlesResponse,
   ClientKind,
@@ -16,6 +18,9 @@ export type {
   EnvelopeInput,
   ErrorBody,
   FollowStatus,
+  FollowRequest,
+  FollowRequestList,
+  FollowStatusResponse,
   FullPublicProfile,
   LoginResult,
   LoginSuccess,

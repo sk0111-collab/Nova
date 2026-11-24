@@ -35,10 +35,39 @@ func NewHandler(service *Service, requireAuth func(http.Handler) http.Handler) h
 		r.Delete("/me", h.deleteMe)
 		r.Get("/by-username/{username}", h.getByUsername)
 		r.Get("/{id}", h.getByID)
+		// Follow / block routes (Section 8.2).
+		r.Delete("/{id}/follow", h.unfollow)
+		r.Post("/{id}/block", h.block)
+		r.Delete("/{id}/block", h.unblock)
 		// Only endpoints marked "S" require an active account (Section 8).
 		r.With(service.requireActive).Patch("/me", h.patchMe)
 		r.With(service.requireActive).Post("/me/avatar", h.createAvatar)
 		r.With(service.requireActive).Post("/me/avatar/confirm", h.confirmAvatar)
+		r.With(service.requireActive).Post("/{id}/follow", h.follow)
+	})
+	return r
+}
+
+// NewFollowRequestsHandler builds the /follow-requests router.
+func NewFollowRequestsHandler(service *Service, requireAuth func(http.Handler) http.Handler) http.Handler {
+	h := &Handler{service: service}
+	r := chi.NewRouter()
+	r.Group(func(r chi.Router) {
+		r.Use(requireAuth)
+		r.Get("/", h.listFollowRequests)
+		r.Post("/{follower_id}/accept", h.acceptFollow)
+		r.Post("/{follower_id}/reject", h.rejectFollow)
+	})
+	return r
+}
+
+// NewBlocksHandler builds the /blocks router.
+func NewBlocksHandler(service *Service, requireAuth func(http.Handler) http.Handler) http.Handler {
+	h := &Handler{service: service}
+	r := chi.NewRouter()
+	r.Group(func(r chi.Router) {
+		r.Use(requireAuth)
+		r.Get("/", h.listBlocks)
 	})
 	return r
 }
@@ -200,6 +229,74 @@ func (h *Handler) getByID(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, profile)
 }
 
+func (h *Handler) follow(w http.ResponseWriter, r *http.Request) {
+	status, err := h.service.Follow(r.Context(), authUserID(r), chi.URLParam(r, "id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"follow_status": status})
+}
+
+func (h *Handler) unfollow(w http.ResponseWriter, r *http.Request) {
+	if err := h.service.Unfollow(r.Context(), authUserID(r), chi.URLParam(r, "id")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) block(w http.ResponseWriter, r *http.Request) {
+	if err := h.service.Block(r.Context(), authUserID(r), chi.URLParam(r, "id")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) unblock(w http.ResponseWriter, r *http.Request) {
+	if err := h.service.Unblock(r.Context(), authUserID(r), chi.URLParam(r, "id")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) listFollowRequests(w http.ResponseWriter, r *http.Request) {
+	items, err := h.service.ListFollowRequests(r.Context(), authUserID(r))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *Handler) acceptFollow(w http.ResponseWriter, r *http.Request) {
+	status, err := h.service.AcceptFollow(r.Context(), authUserID(r), chi.URLParam(r, "follower_id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"follow_status": status})
+}
+
+func (h *Handler) rejectFollow(w http.ResponseWriter, r *http.Request) {
+	if err := h.service.RejectFollow(r.Context(), authUserID(r), chi.URLParam(r, "follower_id")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) listBlocks(w http.ResponseWriter, r *http.Request) {
+	items, err := h.service.ListBlocks(r.Context(), authUserID(r))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 func authUserID(r *http.Request) string {
 	id, _ := auth.UserIDFromContext(r.Context())
 	return id
@@ -212,6 +309,14 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	}
 	if errors.Is(err, ErrInvalidAvatar) {
 		httpx.WriteError(w, httpx.ValidationError("Invalid avatar", nil))
+		return
+	}
+	if errors.Is(err, ErrSelfFollow) || errors.Is(err, ErrSelfBlock) {
+		httpx.WriteError(w, httpx.ValidationError("Invalid request", nil))
+		return
+	}
+	if errors.Is(err, ErrNoPendingRequest) {
+		httpx.WriteError(w, httpx.NotFoundError("Follow request not found"))
 		return
 	}
 	httpx.WriteError(w, err)
