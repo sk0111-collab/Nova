@@ -179,7 +179,7 @@ A task is checked only after its verification command passes, lint passes, tests
 
 ## P8 — Social
 
-- [ ] P8-T1 — Profiles, avatar upload, visibility (public/private)
+- [x] P8-T1 — Profiles, avatar upload, visibility (public/private)
 - [ ] P8-T2 — Follow / unfollow / requests / accept / reject; block/unblock
 - [ ] P8-T3 — Public media upload + magic-byte verification
 - [ ] P8-T4 — Posts CRUD, hashtags, likes, comments, counters, notifications
@@ -188,6 +188,21 @@ A task is checked only after its verification command passes, lint passes, tests
 - [ ] P8-T7 — Search users/posts/hashtags (`pg_trgm`)
 - [ ] P8-T8 — Web UI: feed, explore, create, profile, notifications
 - [ ] P8-T9 — Mobile UI for the same
+
+> Verification note (P8-T1): public/private profile reads, the minimal private shape
+> (`id, username, display_name, avatar_url, visibility, follow_status`), avatar
+> presign/confirm against the public bucket, and API client types are implemented.
+> `gofmt -l .` is empty; `go test ./...`, `go vet ./...`, and
+> `golangci-lint run --concurrency=1 --timeout=15m ./...` pass (0 issues);
+> `go run ./cmd/openapi-validate openapi/openapi.yaml` reports
+> `openapi/openapi.yaml is valid`. `make test-integration` passes with the detached
+> worker paused (`INTEGRATION_EXIT=0`; every package ok, including
+> `internal/users`). Targeted `TestGetAndPatchMe` and
+> `TestProfileVisibilityAndAvatars` pass with the repo env loaded. The stale
+> suspended-account assertion was corrected to match Section 8.2: GET `/users/me`
+> is `A` and returns 200 for a suspended account, while PATCH `/users/me` is `A S`
+> and returns 403. Root `pnpm lint`, `pnpm typecheck`, and `pnpm test` pass (web 46,
+> mobile 75, crypto 11).
 
 **DoD P8:** full social loop works across web and mobile; every endpoint has BOLA tests per Section 9.3.
 

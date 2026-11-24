@@ -31,10 +31,14 @@ func NewHandler(service *Service, requireAuth func(http.Handler) http.Handler) h
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
 		r.Use(requireAuth)
-		r.Use(service.requireActive)
 		r.Get("/me", h.getMe)
-		r.Patch("/me", h.patchMe)
 		r.Delete("/me", h.deleteMe)
+		r.Get("/by-username/{username}", h.getByUsername)
+		r.Get("/{id}", h.getByID)
+		// Only endpoints marked "S" require an active account (Section 8).
+		r.With(service.requireActive).Patch("/me", h.patchMe)
+		r.With(service.requireActive).Post("/me/avatar", h.createAvatar)
+		r.With(service.requireActive).Post("/me/avatar/confirm", h.confirmAvatar)
 	})
 	return r
 }
@@ -137,6 +141,65 @@ func (h *Handler) deleteMe(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusAccepted, nil)
 }
 
+func (h *Handler) createAvatar(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ContentType string `json:"content_type" validate:"required,oneof=image/jpeg image/png image/webp"`
+		Size        int64  `json:"size" validate:"required,gt=0,lte=5242880"`
+	}
+	if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := requestValidator.Struct(&req); err != nil {
+		httpx.WriteError(w, httpx.ValidationError("Invalid avatar request", validationDetails(err)))
+		return
+	}
+	upload, err := h.service.AvatarUpload(r.Context(), authUserID(r), req.ContentType, req.Size)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, upload)
+}
+
+func (h *Handler) confirmAvatar(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		StorageKey string `json:"storage_key" validate:"required"`
+	}
+	if err := httpx.DecodeJSON(w, r, &req, httpx.DefaultMaxBodyBytes); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := requestValidator.Struct(&req); err != nil {
+		httpx.WriteError(w, httpx.ValidationError("Invalid avatar request", validationDetails(err)))
+		return
+	}
+	profile, err := h.service.ConfirmAvatar(r.Context(), authUserID(r), req.StorageKey)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, profile)
+}
+
+func (h *Handler) getByUsername(w http.ResponseWriter, r *http.Request) {
+	profile, err := h.service.PublicProfileByUsername(r.Context(), authUserID(r), chi.URLParam(r, "username"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, profile)
+}
+
+func (h *Handler) getByID(w http.ResponseWriter, r *http.Request) {
+	profile, err := h.service.PublicProfileByID(r.Context(), authUserID(r), chi.URLParam(r, "id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, profile)
+}
+
 func authUserID(r *http.Request) string {
 	id, _ := auth.UserIDFromContext(r.Context())
 	return id
@@ -145,6 +208,10 @@ func authUserID(r *http.Request) string {
 func writeServiceError(w http.ResponseWriter, err error) {
 	if errors.Is(err, ErrUserNotFound) {
 		httpx.WriteError(w, httpx.NotFoundError("User not found"))
+		return
+	}
+	if errors.Is(err, ErrInvalidAvatar) {
+		httpx.WriteError(w, httpx.ValidationError("Invalid avatar", nil))
 		return
 	}
 	httpx.WriteError(w, err)

@@ -63,7 +63,11 @@ func run() error {
 	defer func() { _ = rdb.Close() }()
 
 	identity := auth.NewService(database, rdb, cfg, logger)
-	profiles := users.NewService(database, identity)
+	blob, err := platform.NewS3Blob(cfg.S3)
+	if err != nil {
+		return fmt.Errorf("create S3 blob adapter: %w", err)
+	}
+	profiles := users.NewService(database, identity, blob)
 	deviceEvents := devices.OutboxHook{DB: database, Logger: logger}
 	deviceService := devices.NewService(database, deviceEvents, identity)
 	realtimeServer := realtime.NewServer(database, rdb, logger, []string{cfg.WebOrigin, cfg.AdminOrigin})
@@ -80,10 +84,6 @@ func run() error {
 	messagingService.SetReceiptHook(realtimeServer)
 	// Dev push provider is log-only; real FCM/APNs adapters arrive in P13.
 	pushService := notifications.NewService(database, platform.LogPusher{Logger: logger})
-	blob, err := platform.NewS3Blob(cfg.S3)
-	if err != nil {
-		return fmt.Errorf("create S3 blob adapter: %w", err)
-	}
 	mediaService := media.NewService(database, blob)
 	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
 		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth),

@@ -1,6 +1,8 @@
 import { ApiError } from './errors';
 import type {
   AttachmentDownloadResponse,
+  AvatarUploadRequest,
+  AvatarUploadResponse,
   BundlesResponse,
   ClientKind,
   CreateAttachmentRequest,
@@ -8,12 +10,15 @@ import type {
   Conversation,
   Device,
   DeviceBundle,
+  FullPublicProfile,
   LoginResult,
   LoginSuccess,
   MfaRequired,
   MessageMeta,
   Page,
   PreKeyInput,
+  Profile,
+  PublicProfile,
   RegisterDeviceRequest,
   RegisterPushTokenRequest,
   RealtimeTicket,
@@ -267,6 +272,26 @@ export class ApiClient {
     patch: Partial<Pick<User, 'display_name' | 'bio' | 'visibility' | 'settings'>>,
   ): Promise<User> {
     return this.request('/users/me', { method: 'PATCH', auth: true, body: patch });
+  }
+
+  createAvatarUpload(input: AvatarUploadRequest): Promise<AvatarUploadResponse> {
+    return this.request('/users/me/avatar', { method: 'POST', auth: true, body: input });
+  }
+
+  confirmAvatar(storageKey: string): Promise<Profile> {
+    return this.request('/users/me/avatar/confirm', {
+      method: 'POST',
+      auth: true,
+      body: { storage_key: storageKey },
+    });
+  }
+
+  profileByUsername(username: string): Promise<FullPublicProfile | PublicProfile> {
+    return this.request(`/users/by-username/${encodeURIComponent(username)}`, { auth: true });
+  }
+
+  profileByID(id: string): Promise<FullPublicProfile | PublicProfile> {
+    return this.request(`/users/${encodeURIComponent(id)}`, { auth: true });
   }
 
   // ---- Devices & keys ----

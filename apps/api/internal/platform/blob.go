@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -31,6 +32,8 @@ type S3Blob struct {
 	client        *s3.Client
 	presigner     *s3.PresignClient
 	privateBucket string
+	publicBucket  string
+	endpoint      string
 }
 
 // NewS3Blob builds a path-style S3 client pointed at cfg.Endpoint so the same
@@ -50,6 +53,8 @@ func NewS3Blob(cfg config.S3) (*S3Blob, error) {
 		client:        client,
 		presigner:     s3.NewPresignClient(client),
 		privateBucket: cfg.PrivateBucket,
+		publicBucket:  cfg.PublicBucket,
+		endpoint:      strings.TrimRight(cfg.Endpoint, "/"),
 	}, nil
 }
 
@@ -103,4 +108,53 @@ func (b *S3Blob) Delete(ctx context.Context, key string) error {
 		return fmt.Errorf("delete object %s: %w", key, err)
 	}
 	return nil
+}
+
+// PresignPublicPut returns a PUT URL for the public bucket. ContentType is
+// signed so the object metadata recorded by MinIO matches the declared type.
+func (b *S3Blob) PresignPublicPut(ctx context.Context, key, contentType string, ttl time.Duration) (string, error) {
+	if b.publicBucket == "" {
+		return "", fmt.Errorf("public bucket is not configured")
+	}
+	request, err := b.presigner.PresignPutObject(ctx, &s3.PutObjectInput{
+		Bucket:      aws.String(b.publicBucket),
+		Key:         aws.String(key),
+		ContentType: aws.String(contentType),
+	}, s3.WithPresignExpires(ttl))
+	if err != nil {
+		return "", fmt.Errorf("presign public PUT %s: %w", key, err)
+	}
+	return request.URL, nil
+}
+
+// PublicObject reads metadata for a public-bucket object without fetching bytes.
+func (b *S3Blob) PublicObject(ctx context.Context, key string) (string, int64, error) {
+	if b.publicBucket == "" {
+		return "", 0, fmt.Errorf("public bucket is not configured")
+	}
+	result, err := b.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(b.publicBucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return "", 0, fmt.Errorf("stat public object %s: %w", key, err)
+	}
+	contentType := ""
+	if result.ContentType != nil {
+		contentType = *result.ContentType
+	}
+	var size int64
+	if result.ContentLength != nil {
+		size = *result.ContentLength
+	}
+	return contentType, size, nil
+}
+
+// PublicURL is the stable path-style URL for a public-bucket object. The CSP
+// allows this bucket origin directly in img-src (Section 9.7).
+func (b *S3Blob) PublicURL(key string) string {
+	if b.endpoint == "" || b.publicBucket == "" || key == "" {
+		return ""
+	}
+	return b.endpoint + "/" + b.publicBucket + "/" + key
 }

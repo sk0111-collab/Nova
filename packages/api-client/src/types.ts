@@ -53,6 +53,52 @@ export interface User extends PublicUser {
   counts?: { followers?: number; following?: number; posts?: number };
 }
 
+/** Follow state returned on P8 profile reads. */
+export type FollowStatus = 'self' | 'none' | 'pending' | 'accepted';
+
+export interface AvatarUploadRequest {
+  content_type: 'image/jpeg' | 'image/png' | 'image/webp';
+  size: number;
+}
+
+export interface AvatarUploadResponse {
+  upload_url: string;
+  storage_key: string;
+}
+
+/** Exact minimal shape returned for an unreadable private profile. */
+export interface PublicProfile {
+  id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string;
+  visibility: 'public' | 'private';
+  follow_status: FollowStatus;
+}
+
+/** Full shape returned for public profiles and readable private profiles. */
+export interface FullPublicProfile extends PublicProfile {
+  bio: string;
+  counts: { followers: number; following: number; posts: number };
+  created_at: string;
+}
+
+/** Owner-facing profile returned by GET/PATCH /users/me (Section 8.2). */
+export interface Profile {
+  id: string;
+  username: string;
+  email: string;
+  email_verified: boolean;
+  display_name: string;
+  bio: string;
+  avatar_key: string | null;
+  avatar_url: string;
+  visibility: 'public' | 'private';
+  settings: UserSettings;
+  counts: { followers: number; following: number; posts: number };
+  created_at: string;
+}
+
 export interface TokenPair {
   access_token: string;
   expires_in: number;

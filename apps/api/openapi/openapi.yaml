@@ -753,6 +753,143 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /v1/users/me/avatar:
+    post:
+      summary: Create a presigned avatar upload
+      description: |
+        Returns a presigned PUT URL for the public bucket. The declared type and
+        size are rechecked when the client confirms the uploaded object.
+      operationId: createAvatarUpload
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AvatarUploadRequest"
+      responses:
+        "200":
+          description: Presigned upload target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AvatarUploadResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Account is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/users/me/avatar/confirm:
+    post:
+      summary: Confirm an uploaded avatar
+      description: Sets avatar_key on the caller's profile after checking the stored object's type and size.
+      operationId: confirmAvatar
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [storage_key]
+              properties:
+                storage_key:
+                  type: string
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Account is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/users/by-username/{username}:
+    get:
+      summary: Get a profile by username
+      description: |
+        Private profiles that the caller cannot read return only the minimal
+        PublicProfile fields. Blocked or deleted users return 404.
+      operationId: getProfileByUsername
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: username
+          in: path
+          required: true
+          description: Username to look up.
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 30
+      responses:
+        "200":
+          description: Profile view allowed for this caller
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/PublicProfile"
+                  - $ref: "#/components/schemas/FullPublicProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Profile not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/users/{id}:
+    get:
+      summary: Get a profile by user ID
+      description: Applies the same visibility rules as the by-username endpoint (Section 9.3).
+      operationId: getProfileByID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: User identifier.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Profile view allowed for this caller
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/PublicProfile"
+                  - $ref: "#/components/schemas/FullPublicProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Profile not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /v1/devices:
     post:
       summary: Register a device
@@ -1520,6 +1657,7 @@ components:
         - email_verified
         - display_name
         - bio
+        - avatar_url
         - visibility
         - settings
         - counts
@@ -1542,6 +1680,9 @@ components:
         avatar_key:
           type: string
           nullable: true
+        avatar_url:
+          type: string
+          description: Direct URL in the public bucket; empty when no avatar is set.
         visibility:
           type: string
           enum: [public, private]
@@ -1554,6 +1695,66 @@ components:
         created_at:
           type: string
           format: date-time
+
+    AvatarUploadRequest:
+      type: object
+      required: [content_type, size]
+      properties:
+        content_type:
+          type: string
+          enum: [image/jpeg, image/png, image/webp]
+        size:
+          type: integer
+          minimum: 1
+          maximum: 5242880
+
+    AvatarUploadResponse:
+      type: object
+      required: [upload_url, storage_key]
+      properties:
+        upload_url:
+          type: string
+          format: uri
+        storage_key:
+          type: string
+
+    FollowStatus:
+      type: string
+      enum: [self, none, pending, accepted]
+
+    PublicProfile:
+      type: object
+      required: [id, username, display_name, avatar_url, visibility, follow_status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+          description: Direct URL in the public bucket; empty when no avatar is set.
+        visibility:
+          type: string
+          enum: [public, private]
+        follow_status:
+          $ref: "#/components/schemas/FollowStatus"
+
+    FullPublicProfile:
+      allOf:
+        - $ref: "#/components/schemas/PublicProfile"
+        - type: object
+          required: [bio, counts, created_at]
+          properties:
+            bio:
+              type: string
+            counts:
+              $ref: "#/components/schemas/ProfileCounts"
+            created_at:
+              type: string
+              format: date-time
 
     RegisterRequest:
       type: object

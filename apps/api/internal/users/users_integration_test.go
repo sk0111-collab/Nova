@@ -64,7 +64,7 @@ func TestGetAndPatchMe(t *testing.T) {
 	defer func() { _ = rdb.Close() }()
 
 	identity := auth.NewService(database, rdb, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	profiles := users.NewService(database, identity)
+	profiles := users.NewService(database, identity, newFakeAvatarBlob())
 	router := chi.NewRouter()
 	router.Mount("/v1/auth", auth.NewHandler(identity))
 	router.Mount("/v1/users", users.NewHandler(profiles, identity.RequireAuth))
@@ -171,13 +171,18 @@ func TestGetAndPatchMe(t *testing.T) {
 		t.Fatal("an invalid patch changed the profile")
 	}
 
-	// Endpoints marked "S" in Section 8 reject suspended accounts.
+	// GET /users/me is marked "A" in Section 8.2, so suspended accounts can still
+	// read their profile. PATCH /users/me is "A S" and must reject them.
 	if _, err := database.Pool.Exec(ctx, `UPDATE users SET status = 'suspended' WHERE id = $1`, userID); err != nil {
 		t.Fatalf("suspend user: %v", err)
 	}
-	suspended := usersRequest(t, router, http.MethodGet, "/v1/users/me", nil, tokens.AccessToken, "ios")
-	if suspended.Code != http.StatusForbidden {
-		t.Fatalf("suspended GET status = %d (%s)", suspended.Code, suspended.Body.String())
+	suspendedGet := usersRequest(t, router, http.MethodGet, "/v1/users/me", nil, tokens.AccessToken, "ios")
+	if suspendedGet.Code != http.StatusOK {
+		t.Fatalf("suspended GET /me status = %d (%s)", suspendedGet.Code, suspendedGet.Body.String())
+	}
+	suspendedPatch := usersRequest(t, router, http.MethodPatch, "/v1/users/me", map[string]any{"bio": "blocked"}, tokens.AccessToken, "ios")
+	if suspendedPatch.Code != http.StatusForbidden {
+		t.Fatalf("suspended PATCH /me status = %d (%s)", suspendedPatch.Code, suspendedPatch.Body.String())
 	}
 }
 
