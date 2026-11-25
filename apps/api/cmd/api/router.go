@@ -77,8 +77,8 @@ func userLimit(counter middleware.Counter, logger *slog.Logger, secret []byte, l
 // /v1/devices, handlers[3] at /v1/keys, handlers[4] at /v1/conversations,
 // handlers[5] at /v1/messages, handlers[6] at /v1/realtime, handlers[7] at
 // /v1/receipts, handlers[8] at /v1/push, handlers[9] at /v1/attachments,
-// handlers[10] at /v1/follow-requests, and handlers[11] at /v1/blocks.
-// Tests omit them as needed.
+// handlers[10] at /v1/follow-requests, handlers[11] at /v1/blocks, and
+// handlers[12] at /v1/media. Tests omit them as needed.
 func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, handlers ...http.Handler) http.Handler {
 	router := chi.NewRouter()
 
@@ -216,6 +216,12 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 		router.Route("/v1/blocks", func(r chi.Router) {
 			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
 			r.Mount("/", handlers[11])
+		})
+	}
+	if len(handlers) > 12 && handlers[12] != nil {
+		router.Route("/v1/media", func(r chi.Router) {
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
+			r.Mount("/", handlers[12])
 		})
 	}
 

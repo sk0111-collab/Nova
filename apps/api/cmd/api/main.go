@@ -85,6 +85,9 @@ func run() error {
 	// Dev push provider is log-only; real FCM/APNs adapters arrive in P13.
 	pushService := notifications.NewService(database, platform.LogPusher{Logger: logger})
 	mediaService := media.NewService(database, blob)
+	// Public social uploads use a dedicated service so P7 attachment callers
+	// keep their private-bucket-only constructor (Section 8.7).
+	publicMediaService := media.NewPublicService(database, blob)
 	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
 		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth),
 		devices.NewHandler(deviceService, identity.RequireAuth),
@@ -96,7 +99,8 @@ func run() error {
 		notifications.NewHandler(pushService, identity.RequireAuth),
 		media.NewHandler(mediaService, identity.RequireAuth),
 		users.NewFollowRequestsHandler(profiles, identity.RequireAuth),
-		users.NewBlocksHandler(profiles, identity.RequireAuth))
+		users.NewBlocksHandler(profiles, identity.RequireAuth),
+		media.NewPublicHandler(publicMediaService, identity.RequireAuth))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,

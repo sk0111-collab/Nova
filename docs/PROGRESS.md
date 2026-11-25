@@ -181,7 +181,7 @@ A task is checked only after its verification command passes, lint passes, tests
 
 - [x] P8-T1 — Profiles, avatar upload, visibility (public/private)
 - [x] P8-T2 — Follow / unfollow / requests / accept / reject; block/unblock
-- [ ] P8-T3 — Public media upload + magic-byte verification
+- [x] P8-T3 — Public media upload + magic-byte verification
 - [ ] P8-T4 — Posts CRUD, hashtags, likes, comments, counters, notifications
 - [ ] P8-T5 — Home feed + explore feed (cursor pagination, block filtering)
 - [ ] P8-T6 — Stories (create, feed, view, expiry job)
@@ -224,6 +224,25 @@ A task is checked only after its verification command passes, lint passes, tests
 > restarted afterward with a live `worker.exe` process and a fresh
 > `worker started` log line. No `outbox_publisher republished events` line was
 > emitted on the final restart because the unpublished outbox count was 0.
+
+> Verification note (P8-T3): `POST /v1/media/upload` and the explicit
+> `POST /v1/media/complete {storage_key}` are implemented for A V S users.
+> Uploads are presigned PUTs to the public bucket with owner, purpose, declared
+> size, and declared type encoded in the key; no new migration was needed.
+> Completion strictly checks key ownership/shape, object content type, stored
+> size, and a bounded magic-byte prefix (JPEG/PNG/WebP/MP4). `purpose:"avatar"`
+> stays a generic upload and does not set `avatar_key`. `gofmt -l .` is empty;
+> `go test ./...`, `go vet ./...`, and
+> `golangci-lint run --concurrency=1 --timeout=15m ./...` pass (0 issues);
+> `go run ./cmd/openapi-validate openapi/openapi.yaml` reports
+> `openapi/openapi.yaml is valid`. Root `pnpm lint`, `pnpm typecheck`, and
+> `pnpm test` pass (web 46, mobile 75, crypto 11). `make test-integration`
+> passes on the first attempt with the detached worker paused
+> (`INTEGRATION_EXIT=0`; every package ok, including `internal/media` with the
+> new spoofed-content-type, size-mismatch, BOLA, and A V S tests). Docker
+> services had stopped before verification and were restarted with
+> `docker compose up -d --wait`; the worker, API, and `next dev` were restarted
+> afterward and their health checks/ready logs were observed.
 
 **DoD P8:** full social loop works across web and mobile; every endpoint has BOLA tests per Section 9.3.
 

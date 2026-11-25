@@ -19,6 +19,8 @@ import type {
   MfaRequired,
   MessageMeta,
   Page,
+  PublicMediaUploadRequest,
+  PublicMediaUploadResponse,
   PreKeyInput,
   Profile,
   PublicProfile,
@@ -435,6 +437,20 @@ export class ApiClient {
 
   getAttachment(id: string): Promise<AttachmentDownloadResponse> {
     return this.request(`/attachments/${encodeURIComponent(id)}`, { auth: true });
+  }
+
+  // ---- Public media (Section 8.7) ----
+
+  uploadPublicMedia(body: PublicMediaUploadRequest): Promise<PublicMediaUploadResponse> {
+    return this.request('/media/upload', { method: 'POST', auth: true, body });
+  }
+
+  completePublicMedia(storageKey: string): Promise<void> {
+    return this.request('/media/complete', {
+      method: 'POST',
+      auth: true,
+      body: { storage_key: storageKey },
+    });
   }
 
   // ---- Realtime ----

@@ -91,6 +91,26 @@ export interface AvatarUploadResponse {
   storage_key: string;
 }
 
+/** Public social media uploads (Section 8.7). */
+export type MediaPurpose = 'post' | 'story' | 'avatar';
+
+export type PublicMediaContentType = 'image/jpeg' | 'image/png' | 'image/webp' | 'video/mp4';
+
+export interface PublicMediaUploadRequest {
+  content_type: PublicMediaContentType;
+  size: number;
+  purpose: MediaPurpose;
+}
+
+export interface PublicMediaUploadResponse {
+  upload_url: string;
+  storage_key: string;
+}
+
+export interface PublicMediaCompleteRequest {
+  storage_key: string;
+}
+
 /** Exact minimal shape returned for an unreadable private profile. */
 export interface PublicProfile {
   id: string;

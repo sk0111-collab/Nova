@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -148,6 +149,33 @@ func (b *S3Blob) PublicObject(ctx context.Context, key string) (string, int64, e
 		size = *result.ContentLength
 	}
 	return contentType, size, nil
+}
+
+// PublicReadPrefix reads at most limit bytes from the start of a public-bucket
+// object. The bounded GET keeps magic-byte checks cheap: the server never
+// downloads a whole upload just to inspect its header.
+func (b *S3Blob) PublicReadPrefix(ctx context.Context, key string, limit int64) ([]byte, error) {
+	if b.publicBucket == "" {
+		return nil, fmt.Errorf("public bucket is not configured")
+	}
+	if limit <= 0 {
+		return nil, fmt.Errorf("prefix limit must be positive")
+	}
+	result, err := b.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(b.publicBucket),
+		Key:    aws.String(key),
+		Range:  aws.String(fmt.Sprintf("bytes=0-%d", limit-1)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read public object prefix %s: %w", key, err)
+	}
+	defer func() { _ = result.Body.Close() }()
+
+	prefix, err := io.ReadAll(io.LimitReader(result.Body, limit))
+	if err != nil {
+		return nil, fmt.Errorf("read public object prefix %s: %w", key, err)
+	}
+	return prefix, nil
 }
 
 // PublicURL is the stable path-style URL for a public-bucket object. The CSP

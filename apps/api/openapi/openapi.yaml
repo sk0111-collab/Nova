@@ -1534,6 +1534,85 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
+  /v1/media/upload:
+    post:
+      summary: Create a presigned public-bucket media upload
+      description: |
+        Requires an access token, a verified email, and an active account
+        (A V S). The storage key encodes the owner, purpose, declared size,
+        and declared type; completion validates all four statelessly.
+        `purpose: avatar` is an ordinary public upload and never changes the
+        profile's `avatar_key`. Images are limited to 10 MiB, video to 100 MiB.
+      operationId: uploadPublicMedia
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicMediaUploadRequest"
+      responses:
+        "200":
+          description: Presigned PUT URL and the key to pass to /v1/media/complete
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicMediaUploadResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Email is unverified (details.reason = email_unverified) or account is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/media/complete:
+    post:
+      summary: Verify an uploaded public media object against its declaration
+      description: |
+        Requires an access token, a verified email, and an active account
+        (A V S). The stored object's content type and size must match the
+        declaration encoded in `storage_key`, and a bounded object prefix must
+        contain the matching magic bytes. A missing object or a key belonging
+        to another user returns 404; metadata or magic-byte mismatches return
+        400 `validation_failed`.
+      operationId: completePublicMedia
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicMediaCompleteRequest"
+      responses:
+        "204":
+          description: Upload verified
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Email is unverified (details.reason = email_unverified) or account is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Object is missing or the key is malformed or belongs to another user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
   /v1/messages:
     post:
       summary: Send an end-to-end encrypted message
@@ -1917,6 +1996,44 @@ components:
           format: uri
         storage_key:
           type: string
+
+    PublicMediaUploadRequest:
+      type: object
+      required: [content_type, size, purpose]
+      properties:
+        content_type:
+          type: string
+          enum: [image/jpeg, image/png, image/webp, video/mp4]
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 104857600
+          description: Images are limited to 10 MiB, video to 100 MiB.
+        purpose:
+          type: string
+          enum: [post, story, avatar]
+          description: '`avatar` is a generic public-bucket upload; it does not set the profile avatar.'
+
+    PublicMediaUploadResponse:
+      type: object
+      required: [upload_url, storage_key]
+      additionalProperties: false
+      properties:
+        upload_url:
+          type: string
+          format: uri
+        storage_key:
+          type: string
+          description: 'media/{userID}/{purpose}/{size}/{uuid}.{jpg|png|webp|mp4}'
+
+    PublicMediaCompleteRequest:
+      type: object
+      required: [storage_key]
+      properties:
+        storage_key:
+          type: string
+          description: Key returned by /v1/media/upload.
 
     FollowStatus:
       type: string
