@@ -1613,6 +1613,312 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
+  /v1/posts:
+    post:
+      summary: Create a post
+      description: |
+        Requires an access token, verified email and active account (A V S).
+        Every media item must reference a verified public-bucket object whose
+        key is owned by the caller and marked for purpose "post".
+      operationId: createPost
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePostRequest"
+      responses:
+        "201":
+          description: Created post
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Email is unverified (details.reason = email_unverified) or account is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: A referenced public media object is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/posts/{id}:
+    get:
+      summary: Read a post
+      description: Visibility is enforced with the Section 9.3 object-authorization matrix.
+      operationId: getPost
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Post
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Post not found or not visible to the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      summary: Soft-delete a post
+      description: Only the post author may delete a post.
+      operationId: deletePost
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Post deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Post not found or not owned by the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/posts/{id}/like:
+    post:
+      summary: Like a post
+      description: Idempotent. Requires an active account (A S); unverified active users may like.
+      operationId: likePost
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Like recorded (or already present)
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Account is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Post not found or not visible to the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      summary: Remove a like
+      description: Idempotent. Requires an active account (A S).
+      operationId: unlikePost
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Like removed (or not present)
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Account is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Post not found or not visible to the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/posts/{id}/comments:
+    get:
+      summary: List comments on a post
+      description: Newest first, cursor paginated. The post must be readable by the caller.
+      operationId: listComments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Paginated comments
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Post not found or not visible to the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      summary: Comment on a post
+      description: Creates a comment, increments the counter and notifies the author.
+      operationId: createComment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommentRequest"
+      responses:
+        "201":
+          description: Created comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Post not found or not visible to the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/comments/{id}:
+    delete:
+      summary: Soft-delete a comment
+      description: Only the comment author or the post author may delete a comment.
+      operationId: deleteComment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Comment deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Comment not found or not owned by the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/users/{id}/posts:
+    get:
+      summary: List a user's posts
+      description: |
+        The target profile must be readable (public, accepted follower, or
+        self) and each post is filtered by the Section 9.3 visibility matrix.
+      operationId: listUserPosts
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Paginated posts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: User not found or profile not readable by the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
   /v1/messages:
     post:
       summary: Send an end-to-end encrypted message
@@ -2636,3 +2942,158 @@ components:
         expires_in:
           type: integer
           enum: [300]
+
+    PostVisibility:
+      type: string
+      enum: [public, followers]
+
+    PostMediaKind:
+      type: string
+      enum: [image, video]
+
+    PostMediaInput:
+      type: object
+      required: [storage_key, kind]
+      properties:
+        storage_key:
+          type: string
+          description: Key from POST /v1/media/complete with purpose "post".
+        kind:
+          $ref: "#/components/schemas/PostMediaKind"
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
+
+    PostMedia:
+      type: object
+      required: [storage_key, kind, position]
+      properties:
+        storage_key:
+          type: string
+        kind:
+          $ref: "#/components/schemas/PostMediaKind"
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
+        position:
+          type: integer
+          minimum: 0
+
+    Post:
+      type: object
+      required:
+        - id
+        - author_id
+        - body
+        - visibility
+        - media
+        - hashtags
+        - like_count
+        - comment_count
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        author_id:
+          type: string
+          format: uuid
+        body:
+          type: string
+          maxLength: 2000
+        visibility:
+          $ref: "#/components/schemas/PostVisibility"
+        media:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/PostMedia"
+        hashtags:
+          type: array
+          items:
+            type: string
+        like_count:
+          type: integer
+          minimum: 0
+        comment_count:
+          type: integer
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+
+    Comment:
+      type: object
+      required: [id, post_id, author_id, body, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        post_id:
+          type: string
+          format: uuid
+        author_id:
+          type: string
+          format: uuid
+        body:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        created_at:
+          type: string
+          format: date-time
+
+    CreatePostRequest:
+      type: object
+      required: [visibility]
+      properties:
+        body:
+          type: string
+          maxLength: 2000
+          description: At least one of body or media must be non-empty.
+        visibility:
+          $ref: "#/components/schemas/PostVisibility"
+        media:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/PostMediaInput"
+
+    CreateCommentRequest:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    PostPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Post"
+        next_cursor:
+          type: string
+          nullable: true
+
+    CommentPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comment"
+        next_cursor:
+          type: string
+          nullable: true

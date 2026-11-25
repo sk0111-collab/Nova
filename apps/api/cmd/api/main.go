@@ -25,6 +25,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/notifications"
 	"github.com/nova/nova/apps/api/internal/platform"
 	"github.com/nova/nova/apps/api/internal/realtime"
+	"github.com/nova/nova/apps/api/internal/social"
 	"github.com/nova/nova/apps/api/internal/users"
 )
 
@@ -88,8 +89,10 @@ func run() error {
 	// Public social uploads use a dedicated service so P7 attachment callers
 	// keep their private-bucket-only constructor (Section 8.7).
 	publicMediaService := media.NewPublicService(database, blob)
+	postService := social.NewService(database, blob, pushService)
+	posts := social.NewHandler(postService, identity.RequireAuth)
 	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
-		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth),
+		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth, posts.RegisterUserPosts),
 		devices.NewHandler(deviceService, identity.RequireAuth),
 		keys.NewHandler(keyService, identity.RequireAuth),
 		messaging.NewHandler(messagingService, identity.RequireAuth),
@@ -100,7 +103,9 @@ func run() error {
 		media.NewHandler(mediaService, identity.RequireAuth),
 		users.NewFollowRequestsHandler(profiles, identity.RequireAuth),
 		users.NewBlocksHandler(profiles, identity.RequireAuth),
-		media.NewPublicHandler(publicMediaService, identity.RequireAuth))
+		media.NewPublicHandler(publicMediaService, identity.RequireAuth),
+		posts,
+		social.NewCommentsHandler(postService, identity.RequireAuth))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,

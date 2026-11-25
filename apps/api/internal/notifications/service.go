@@ -102,6 +102,45 @@ func (s *Service) NotifyNewMessage(ctx context.Context, userID string) error {
 	})
 }
 
+// NotifyNotification sends the generic Section 8.8 "notification" signal.
+// It carries no entity id, actor id, or content: those stay in the database.
+// Pushes are skipped when the user has no active devices with tokens.
+func (s *Service) NotifyNotification(ctx context.Context, userID string) error {
+	userUUID, err := uuid.Parse(userID)
+	if err != nil {
+		return fmt.Errorf("parse user id: %w", err)
+	}
+	rows, err := s.DB.Pool.Query(ctx, `
+		SELECT pt.token FROM push_tokens pt
+		JOIN devices d ON d.id = pt.device_id
+		WHERE d.user_id = $1 AND d.status = 'active'`, userUUID)
+	if err != nil {
+		return fmt.Errorf("list push tokens: %w", err)
+	}
+	defer rows.Close()
+
+	tokens := make([]string, 0)
+	for rows.Next() {
+		var token string
+		if err := rows.Scan(&token); err != nil {
+			return fmt.Errorf("scan push token: %w", err)
+		}
+		tokens = append(tokens, token)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate push tokens: %w", err)
+	}
+	if len(tokens) == 0 {
+		return nil
+	}
+
+	payload := NewPayload(Notification)
+	return s.Pusher.Send(ctx, tokens, platform.PushMessage{
+		Type:  string(payload.Type),
+		Title: payload.Title,
+	})
+}
+
 // ownedDevice returns the UUID of an active device owned by userID.
 func (s *Service) ownedDevice(ctx context.Context, userID, deviceID string) (uuid.UUID, error) {
 	userUUID, err := uuid.Parse(userID)

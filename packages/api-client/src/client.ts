@@ -5,8 +5,11 @@ import type {
   AvatarUploadResponse,
   BundlesResponse,
   ClientKind,
+  Comment,
   CreateAttachmentRequest,
   CreateAttachmentResponse,
+  CreateCommentRequest,
+  CreatePostRequest,
   Conversation,
   BlockList,
   Device,
@@ -19,6 +22,7 @@ import type {
   MfaRequired,
   MessageMeta,
   Page,
+  Post,
   PublicMediaUploadRequest,
   PublicMediaUploadResponse,
   PreKeyInput,
@@ -450,6 +454,68 @@ export class ApiClient {
       method: 'POST',
       auth: true,
       body: { storage_key: storageKey },
+    });
+  }
+
+  // ---- Posts, comments and likes (Section 8.7) ----
+
+  createPost(input: CreatePostRequest): Promise<Post> {
+    return this.request('/posts', { method: 'POST', auth: true, body: input });
+  }
+
+  getPost(id: string): Promise<Post> {
+    return this.request(`/posts/${encodeURIComponent(id)}`, { auth: true });
+  }
+
+  deletePost(id: string): Promise<void> {
+    return this.request(`/posts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      auth: true,
+    });
+  }
+
+  listUserPosts(id: string, page?: { limit?: number; cursor?: string }): Promise<Page<Post>> {
+    const params = new URLSearchParams();
+    if (page?.limit !== undefined) params.set('limit', String(page.limit));
+    if (page?.cursor !== undefined) params.set('cursor', page.cursor);
+    const suffix = params.size > 0 ? `?${params.toString()}` : '';
+    return this.request(`/users/${encodeURIComponent(id)}/posts${suffix}`, { auth: true });
+  }
+
+  likePost(id: string): Promise<void> {
+    return this.request(`/posts/${encodeURIComponent(id)}/like`, {
+      method: 'POST',
+      auth: true,
+    });
+  }
+
+  unlikePost(id: string): Promise<void> {
+    return this.request(`/posts/${encodeURIComponent(id)}/like`, {
+      method: 'DELETE',
+      auth: true,
+    });
+  }
+
+  listComments(id: string, page?: { limit?: number; cursor?: string }): Promise<Page<Comment>> {
+    const params = new URLSearchParams();
+    if (page?.limit !== undefined) params.set('limit', String(page.limit));
+    if (page?.cursor !== undefined) params.set('cursor', page.cursor);
+    const suffix = params.size > 0 ? `?${params.toString()}` : '';
+    return this.request(`/posts/${encodeURIComponent(id)}/comments${suffix}`, { auth: true });
+  }
+
+  createComment(id: string, body: string): Promise<Comment> {
+    return this.request(`/posts/${encodeURIComponent(id)}/comments`, {
+      method: 'POST',
+      auth: true,
+      body: { body } satisfies CreateCommentRequest,
+    });
+  }
+
+  deleteComment(id: string): Promise<void> {
+    return this.request(`/comments/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      auth: true,
     });
   }
 

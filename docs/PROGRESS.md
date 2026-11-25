@@ -182,7 +182,7 @@ A task is checked only after its verification command passes, lint passes, tests
 - [x] P8-T1 — Profiles, avatar upload, visibility (public/private)
 - [x] P8-T2 — Follow / unfollow / requests / accept / reject; block/unblock
 - [x] P8-T3 — Public media upload + magic-byte verification
-- [ ] P8-T4 — Posts CRUD, hashtags, likes, comments, counters, notifications
+- [x] P8-T4 — Posts CRUD, hashtags, likes, comments, counters, notifications
 - [ ] P8-T5 — Home feed + explore feed (cursor pagination, block filtering)
 - [ ] P8-T6 — Stories (create, feed, view, expiry job)
 - [ ] P8-T7 — Search users/posts/hashtags (`pg_trgm`)
@@ -243,6 +243,24 @@ A task is checked only after its verification command passes, lint passes, tests
 > services had stopped before verification and were restarted with
 > `docker compose up -d --wait`; the worker, API, and `next dev` were restarted
 > afterward and their health checks/ready logs were observed.
+
+> Verification note (P8-T4): posts CRUD, hashtag extraction, strictly owned
+> public media references, idempotent likes, comments, atomic counters, and
+> like/comment notification rows are implemented. Post creation enforces A V S,
+> likes A S, and the rest A; Section 9.3 visibility and block rules return 404
+> for unreadable/deleted/foreign objects. Notifications carry entity IDs only
+> in the database and send the Section 8.8 generic `notification` push.
+> `POST /posts` is limited to 30/hour and comment creation to 60/hour per user.
+> `gofmt -l .` is empty; `go test ./...`, `go vet ./...`, and
+> `golangci-lint run --concurrency=1 --timeout=15m ./...` pass (0 issues);
+> `go run ./cmd/openapi-validate openapi/openapi.yaml` reports
+> `openapi/openapi.yaml is valid`. Root `pnpm lint`, `pnpm typecheck`, and
+> `pnpm test` pass (web 46, mobile 75, crypto 11). The integration-tag compile
+> check for `internal/social` passes. `make test-integration` passes on the
+> first attempt with the detached worker paused (`INTEGRATION_EXIT=0`; every package
+> ok, including `internal/social` with CRUD, hashtag, BOLA, visibility, media
+> validation, counter, notification, and A V S tests). The worker was restarted
+> afterward via WMI and a fresh `worker started` log line was observed.
 
 **DoD P8:** full social loop works across web and mobile; every endpoint has BOLA tests per Section 9.3.
 

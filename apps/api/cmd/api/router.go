@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	pathpkg "path"
 	"strings"
 	"time"
 
@@ -47,8 +48,9 @@ func authUserLimitKey(secret []byte) func(*http.Request) string {
 }
 
 // userLimit applies a per-user fixed-window limit. When path is non-empty the
-// limit only applies to POSTs to that exact path, so per-endpoint Section 9.4
-// limits can coexist with the 600/min authenticated default.
+// limit only applies to POSTs matching it, either exactly or as a chi-style
+// wildcard pattern using stdlib path.Match semantics (for example
+// /v1/posts/*/comments). Exact matches keep working as before.
 func userLimit(counter middleware.Counter, logger *slog.Logger, secret []byte, limit int, window time.Duration, path string) func(http.Handler) http.Handler {
 	return middleware.RateLimit{
 		Counter:    counter,
@@ -57,7 +59,7 @@ func userLimit(counter middleware.Counter, logger *slog.Logger, secret []byte, l
 		Logger:     logger,
 		FailClosed: true,
 		KeyFunc: func(r *http.Request) string {
-			if path != "" && (r.Method != http.MethodPost || r.URL.Path != path) {
+			if path != "" && (r.Method != http.MethodPost || !routeMatches(path, r.URL.Path)) {
 				return ""
 			}
 			key := authUserLimitKey(secret)(r)
@@ -72,13 +74,24 @@ func userLimit(counter middleware.Counter, logger *slog.Logger, secret []byte, l
 	}.Handler
 }
 
+// routeMatches supports both exact paths and chi-style '*' wildcards. A
+// wildcard never crosses a '/' boundary, matching path.Match.
+func routeMatches(pattern, actual string) bool {
+	if pattern == actual {
+		return true
+	}
+	matched, err := pathpkg.Match(pattern, actual)
+	return err == nil && matched
+}
+
 // newRouter builds the HTTP handler. Optional handlers are mounted in order:
 // handlers[0] at /v1/auth, handlers[1] at /v1/users, handlers[2] at
 // /v1/devices, handlers[3] at /v1/keys, handlers[4] at /v1/conversations,
 // handlers[5] at /v1/messages, handlers[6] at /v1/realtime, handlers[7] at
 // /v1/receipts, handlers[8] at /v1/push, handlers[9] at /v1/attachments,
-// handlers[10] at /v1/follow-requests, handlers[11] at /v1/blocks, and
-// handlers[12] at /v1/media. Tests omit them as needed.
+// handlers[10] at /v1/follow-requests, handlers[11] at /v1/blocks,
+// handlers[12] at /v1/media, handlers[13] at /v1/posts, and handlers[14] at
+// /v1/comments. Tests omit them as needed.
 func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, handlers ...http.Handler) http.Handler {
 	router := chi.NewRouter()
 
@@ -222,6 +235,25 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 		router.Route("/v1/media", func(r chi.Router) {
 			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
 			r.Mount("/", handlers[12])
+		})
+	}
+	if len(handlers) > 13 && handlers[13] != nil {
+		router.Route("/v1/posts", func(r chi.Router) {
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
+			// POST /posts: 30/hour per user (Section 9.4).
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 30, time.Hour, "/v1/posts"))
+			// POST /posts/{id}/comments: 60/hour per user. The wildcard keeps
+			// one counter bucket across every post id.
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 60, time.Hour, "/v1/posts/*/comments"))
+			r.Mount("/", handlers[13])
+		})
+	}
+	if len(handlers) > 14 && handlers[14] != nil {
+		router.Route("/v1/comments", func(r chi.Router) {
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
+			// POST /comments: 60/hour per user (Section 9.4).
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 60, time.Hour, "/v1/comments"))
+			r.Mount("/", handlers[14])
 		})
 	}
 

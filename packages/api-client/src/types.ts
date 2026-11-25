@@ -111,6 +111,56 @@ export interface PublicMediaCompleteRequest {
   storage_key: string;
 }
 
+/** Public posts and comments (Section 8.7). */
+export type PostVisibility = 'public' | 'followers';
+
+export type PostMediaKind = 'image' | 'video';
+
+export interface PostMediaInput {
+  storage_key: string;
+  kind: PostMediaKind;
+  width?: number;
+  height?: number;
+}
+
+export interface PostMedia {
+  storage_key: string;
+  kind: PostMediaKind;
+  width?: number;
+  height?: number;
+  position: number;
+}
+
+export interface Post {
+  id: string;
+  author_id: string;
+  body: string;
+  visibility: PostVisibility;
+  media: PostMedia[];
+  hashtags: string[];
+  like_count: number;
+  comment_count: number;
+  created_at: string;
+}
+
+export interface Comment {
+  id: string;
+  post_id: string;
+  author_id: string;
+  body: string;
+  created_at: string;
+}
+
+export interface CreatePostRequest {
+  body: string;
+  visibility: PostVisibility;
+  media?: PostMediaInput[];
+}
+
+export interface CreateCommentRequest {
+  body: string;
+}
+
 /** Exact minimal shape returned for an unreadable private profile. */
 export interface PublicProfile {
   id: string;

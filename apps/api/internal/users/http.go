@@ -25,12 +25,19 @@ type Handler struct {
 }
 
 // NewHandler builds the users router. requireAuth is the access-token middleware
-// from the auth package; active-user enforcement ("S") is applied here.
-func NewHandler(service *Service, requireAuth func(http.Handler) http.Handler) http.Handler {
+// from the auth package; active-user enforcement ("S") is applied here. Extra
+// route registrars are invoked inside the authenticated group so callers can
+// add related routes such as GET /users/{id}/posts.
+func NewHandler(service *Service, requireAuth func(http.Handler) http.Handler, extra ...func(chi.Router)) http.Handler {
 	h := &Handler{service: service}
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
 		r.Use(requireAuth)
+		for _, register := range extra {
+			if register != nil {
+				register(r)
+			}
+		}
 		r.Get("/me", h.getMe)
 		r.Delete("/me", h.deleteMe)
 		r.Get("/by-username/{username}", h.getByUsername)
