@@ -125,6 +125,17 @@ func run() error {
 				return err
 			},
 		},
+		{
+			name:  "story_expiry",
+			every: time.Minute,
+			run: func(ctx context.Context) error {
+				deleted, err := jobs.ExpireStories(ctx, database)
+				if err == nil && deleted > 0 {
+					logger.Info("story_expiry removed expired stories", "count", deleted)
+				}
+				return err
+			},
+		},
 	}
 	lastRun := make(map[string]time.Time, len(registered))
 
