@@ -758,12 +758,21 @@ func validateMediaInput(item MediaInput) error {
 }
 
 // verifyMediaObject accepts only keys minted by the public upload flow for
-// this caller and purpose, then checks the stored object's metadata.
+// this caller and the "post" purpose. Story creation calls the same verifier
+// with purpose "story" so both flows enforce identical rules.
 func (s *Service) verifyMediaObject(ctx context.Context, caller uuid.UUID, item MediaInput) error {
+	return s.verifyPublicMediaObject(ctx, caller, item.StorageKey, item.Kind, "post")
+}
+
+// verifyPublicMediaObject validates a caller-owned public-bucket key for one
+// purpose, then checks the stored object's content type and size. Malformed,
+// foreign, or wrong-purpose keys are validation failures; a missing object is
+// reported separately so the handler can return 404.
+func (s *Service) verifyPublicMediaObject(ctx context.Context, caller uuid.UUID, storageKey, kind, purpose string) error {
 	if s.objects == nil {
 		return fmt.Errorf("public object store is not configured")
 	}
-	parts := strings.Split(item.StorageKey, "/")
+	parts := strings.Split(storageKey, "/")
 	if len(parts) != 5 || parts[0] != "media" {
 		return ErrPublicMediaInvalid
 	}
@@ -771,7 +780,7 @@ func (s *Service) verifyMediaObject(ctx context.Context, caller uuid.UUID, item 
 	if err != nil || owner != caller || owner.String() != parts[1] {
 		return ErrPublicMediaInvalid
 	}
-	if parts[2] != "post" {
+	if parts[2] != purpose {
 		return ErrPublicMediaInvalid
 	}
 	if !decimalSizePattern.MatchString(parts[3]) {
@@ -797,11 +806,11 @@ func (s *Service) verifyMediaObject(ctx context.Context, caller uuid.UUID, item 
 	if ext == "mp4" {
 		expectedKind = "video"
 	}
-	if item.Kind != expectedKind {
+	if kind != expectedKind {
 		return ErrPublicMediaInvalid
 	}
 
-	actualType, actualSize, err := s.objects.PublicObject(ctx, item.StorageKey)
+	actualType, actualSize, err := s.objects.PublicObject(ctx, storageKey)
 	if err != nil {
 		return ErrPublicMediaNotFound
 	}
@@ -809,4 +818,14 @@ func (s *Service) verifyMediaObject(ctx context.Context, caller uuid.UUID, item 
 		return ErrPublicMediaInvalid
 	}
 	return nil
+}
+
+// publicURL resolves a stable bucket URL for a verified storage key. The
+// in-memory stores used by tests may expose only metadata, in which case the
+// key itself is returned so no caller-specific URL is invented.
+func (s *Service) publicURL(key string) string {
+	if resolver, ok := s.objects.(interface{ PublicURL(string) string }); ok && resolver != nil {
+		return resolver.PublicURL(key)
+	}
+	return key
 }
