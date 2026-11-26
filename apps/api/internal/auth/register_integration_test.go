@@ -10,8 +10,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -91,12 +93,27 @@ func TestRegisterQueuesAndSendsVerificationEmail(t *testing.T) {
 		t.Fatal("queued verification email has no token")
 	}
 
-	sent, err := jobs.SendPending(ctx, database, cfg)
-	if err != nil {
-		t.Fatalf("email_sender: %v", err)
+	// Other suites can leave older unsent rows, so a single SendPending batch
+	// may deliver those first. Keep sending until this test's own row is sent.
+	delivered := false
+	for attempt := 0; attempt < 5 && !delivered; attempt++ {
+		sent, err := jobs.SendPending(ctx, database, cfg)
+		if err != nil {
+			t.Fatalf("email_sender: %v", err)
+		}
+		if sent == 0 {
+			break
+		}
+		if err := database.Pool.QueryRow(ctx, `
+			SELECT sent_at IS NOT NULL
+			FROM email_outbox
+			WHERE to_email = $1 AND template = 'verify_email'
+			ORDER BY created_at DESC LIMIT 1`, email).Scan(&delivered); err != nil {
+			t.Fatalf("query delivered verification email: %v", err)
+		}
 	}
-	if sent < 1 {
-		t.Fatal("email_sender did not deliver the queued message")
+	if !delivered {
+		t.Fatalf("verification email for %s was not delivered", email)
 	}
 	assertMailpitMessage(t, email, "Verify your Nova email")
 
@@ -143,33 +160,58 @@ func postRegister(t *testing.T, router http.Handler, email, username, password s
 
 func assertMailpitMessage(t *testing.T, to, subject string) {
 	t.Helper()
-	resp, err := http.Get("http://localhost:8025/api/v1/messages")
-	if err != nil {
-		t.Fatalf("query Mailpit: %v", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("Mailpit status = %d", resp.StatusCode)
-	}
-	var inbox struct {
-		Messages []struct {
-			Subject string `json:"Subject"`
-			To      []struct {
-				Address string `json:"Address"`
-			} `json:"To"`
-		} `json:"messages"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&inbox); err != nil {
-		t.Fatalf("decode Mailpit response: %v", err)
-	}
-	for _, message := range inbox.Messages {
-		if message.Subject != subject {
-			continue
-		}
-		for _, recipient := range message.To {
-			if strings.EqualFold(recipient.Address, to) {
-				return
+	// Mailpit defaults to the newest 50 messages. Page through the mailbox so a
+	// freshly delivered message is still found after earlier suites fill it up.
+	const pageSize = 250
+	for start := 0; ; start += pageSize {
+		url := "http://localhost:8025/api/v1/messages?limit=" +
+			strconv.Itoa(pageSize) + "&start=" + strconv.Itoa(start)
+		var resp *http.Response
+		var err error
+		for attempt := 0; attempt < 3; attempt++ {
+			resp, err = http.Get(url)
+			if err == nil && resp.StatusCode == http.StatusOK {
+				break
 			}
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			if attempt == 2 {
+				if err != nil {
+					t.Fatalf("query Mailpit: %v", err)
+				}
+				t.Fatalf("Mailpit status = %d", resp.StatusCode)
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		var inbox struct {
+			Messages []struct {
+				Subject string `json:"Subject"`
+				To      []struct {
+					Address string `json:"Address"`
+				} `json:"To"`
+			} `json:"messages"`
+		}
+		decodeErr := json.NewDecoder(resp.Body).Decode(&inbox)
+		closeErr := resp.Body.Close()
+		if decodeErr != nil {
+			t.Fatalf("decode Mailpit response: %v", decodeErr)
+		}
+		if closeErr != nil {
+			t.Fatalf("close Mailpit response: %v", closeErr)
+		}
+		for _, message := range inbox.Messages {
+			if message.Subject != subject {
+				continue
+			}
+			for _, recipient := range message.To {
+				if strings.EqualFold(recipient.Address, to) {
+					return
+				}
+			}
+		}
+		if len(inbox.Messages) < pageSize {
+			break
 		}
 	}
 	t.Fatalf("Mailpit has no %q message for %s", subject, to)

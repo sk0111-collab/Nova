@@ -5,15 +5,64 @@ package db_test
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"net"
 	"testing"
 	"time"
 
+	"github.com/docker/go-connections/nat"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/nova/nova/apps/api/internal/db"
 )
+
+// hostPortReady waits from the test process instead of using testcontainers'
+// default internal exec check. Docker's exec API intermittently times out on
+// this host even after Postgres is accepting connections; a direct pgx Ping
+// through the mapped port is both closer to how the test uses the container
+// and independent of that flaky exec path.
+type hostPortReady struct {
+	port    nat.Port
+	timeout time.Duration
+}
+
+var _ wait.Strategy = (*hostPortReady)(nil)
+
+func (h *hostPortReady) WaitUntilReady(ctx context.Context, target wait.StrategyTarget) error {
+	deadline := time.Now().Add(h.timeout)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		host, err := target.Host(ctx)
+		if err != nil {
+			lastErr = err
+		} else if port, err := target.MappedPort(ctx, h.port); err != nil {
+			lastErr = err
+		} else {
+			dsn := fmt.Sprintf("postgres://nova:nova_dev@%s/nova?sslmode=disable",
+				net.JoinHostPort(host, port.Port()))
+			conn, err := sql.Open("pgx", dsn)
+			if err != nil {
+				lastErr = err
+			} else {
+				pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				lastErr = conn.PingContext(pingCtx)
+				cancel()
+				_ = conn.Close()
+				if lastErr == nil {
+					return nil
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return fmt.Errorf("wait for host port %s: %w", h.port, lastErr)
+}
 
 // sectionSixTables is every table defined by NOVA_BUILD_SPEC.md Section 6.
 var sectionSixTables = []string{
@@ -35,10 +84,10 @@ func TestMigrationsUpDownUpOnEmptyPostgres(t *testing.T) {
 		postgres.WithDatabase("nova"),
 		postgres.WithUsername("nova"),
 		postgres.WithPassword("nova_dev"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).WithStartupTimeout(2*time.Minute),
-		),
+		testcontainers.WithWaitStrategyAndDeadline(5*time.Minute, &hostPortReady{
+			port:    nat.Port("5432/tcp"),
+			timeout: 5 * time.Minute,
+		}),
 	)
 	if err != nil {
 		t.Fatalf("start postgres container: %v", err)
