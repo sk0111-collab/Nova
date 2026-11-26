@@ -100,6 +100,9 @@ function AppNavigation(): React.JSX.Element {
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="chat/[id]" />
+        <Stack.Screen name="story/[id]" />
+        <Stack.Screen name="story/views" />
+        <Stack.Screen name="user/[id]" />
         <Stack.Screen name="settings" />
         <Stack.Screen name="auth" />
       </Stack>
