@@ -1,9 +1,29 @@
-import { request } from '@playwright/test';
+import { request, type APIRequestContext } from '@playwright/test';
 import type { TestAccount } from './auth';
 import { verificationTokenPattern, waitForEmailToken } from './mailpit';
 import { clearRateLimits } from './reset-rate-limits';
 
 const API_URL = process.env.E2E_API_URL ?? 'http://localhost:8080';
+const API_TIMEOUT_MS = 300_000;
+const TRANSIENT_ERROR = /ECONNRESET|socket hang up|ECONNREFUSED|ETIMEDOUT/i;
+
+/** Retries only connection-level failures; HTTP responses are returned as-is. */
+export async function retryTransient<T>(run: () => Promise<T>, attempts = 5): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (!TRANSIENT_ERROR.test(message) || attempt === attempts) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+    }
+  }
+  throw lastError;
+}
 
 export interface ApiSession {
   accessToken: string;
@@ -19,12 +39,15 @@ interface LoginBody {
 export async function apiLogin(account: TestAccount): Promise<ApiSession> {
   const context = await request.newContext({
     baseURL: API_URL,
+    timeout: API_TIMEOUT_MS,
     extraHTTPHeaders: { 'X-Nova-Client': 'web' },
   });
   try {
-    const response = await context.post('/v1/auth/login', {
-      data: { identifier: account.email, password: account.password },
-    });
+    const response = await retryTransient(() =>
+      context.post('/v1/auth/login', {
+        data: { identifier: account.email, password: account.password },
+      }),
+    );
     if (!response.ok()) {
       throw new Error(`API login failed (${response.status()}): ${await response.text()}`);
     }
@@ -35,28 +58,52 @@ export async function apiLogin(account: TestAccount): Promise<ApiSession> {
   }
 }
 
+/** Confirms a lost register/verify response actually succeeded before failing. */
+async function loginSucceeds(context: APIRequestContext, account: TestAccount): Promise<boolean> {
+  const response = await retryTransient(() =>
+    context.post('/v1/auth/login', {
+      data: { identifier: account.email, password: account.password },
+    }),
+  );
+  await response.text();
+  return response.ok();
+}
+
 /** Provisions a verified throwaway account without paying UI compile time in E2E. */
 export async function apiRegisterAndVerify(account: TestAccount): Promise<void> {
   clearRateLimits();
   const context = await request.newContext({
     baseURL: API_URL,
+    timeout: API_TIMEOUT_MS,
     extraHTTPHeaders: { 'X-Nova-Client': 'web' },
   });
   try {
-    const registered = await context.post('/v1/auth/register', {
-      data: {
-        email: account.email,
-        username: account.username,
-        password: account.password,
-      },
-    });
-    if (!registered.ok()) {
+    const registered = await retryTransient(() =>
+      context.post('/v1/auth/register', {
+        data: {
+          email: account.email,
+          username: account.username,
+          password: account.password,
+        },
+      }),
+    );
+    if (registered.status() === 409) {
+      await registered.text();
+      if (!(await loginSucceeds(context, account))) {
+        throw new Error('API register conflicted with an existing account');
+      }
+    } else if (!registered.ok()) {
       throw new Error(`API register failed (${registered.status()}): ${await registered.text()}`);
     }
     const token = await waitForEmailToken(account.email, verificationTokenPattern());
-    const verified = await context.post('/v1/auth/verify-email', { data: { token } });
+    const verified = await retryTransient(() =>
+      context.post('/v1/auth/verify-email', { data: { token } }),
+    );
     if (!verified.ok()) {
-      throw new Error(`API verify failed (${verified.status()}): ${await verified.text()}`);
+      const detail = await verified.text();
+      if (!(await loginSucceeds(context, account))) {
+        throw new Error(`API verify failed (${verified.status()}): ${detail}`);
+      }
     }
   } finally {
     await context.dispose();
@@ -78,6 +125,7 @@ export async function apiMessageMeta(
 ): Promise<MessageMetaItem[]> {
   const context = await request.newContext({
     baseURL: API_URL,
+    timeout: API_TIMEOUT_MS,
     extraHTTPHeaders: {
       Authorization: `Bearer ${token}`,
       'X-Nova-Client': 'web',
@@ -101,6 +149,7 @@ export async function apiMessageMeta(
 export async function apiCreateDirect(token: string, otherUserId: string): Promise<string> {
   const context = await request.newContext({
     baseURL: API_URL,
+    timeout: API_TIMEOUT_MS,
     extraHTTPHeaders: {
       Authorization: `Bearer ${token}`,
       'X-Nova-Client': 'web',

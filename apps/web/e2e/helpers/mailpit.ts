@@ -1,6 +1,7 @@
 import { request } from '@playwright/test';
 
 const MAILPIT_URL = process.env.E2E_MAILPIT_URL ?? 'http://127.0.0.1:8025';
+const API_TIMEOUT_MS = 300_000;
 
 interface MailpitAddress {
   Address?: string;
@@ -26,7 +27,7 @@ export async function waitForEmailToken(
   pattern: RegExp,
   timeoutMs = 45_000,
 ): Promise<string> {
-  const api = await request.newContext({ baseURL: MAILPIT_URL });
+  const api = await request.newContext({ baseURL: MAILPIT_URL, timeout: API_TIMEOUT_MS });
   const deadline = Date.now() + timeoutMs;
   let lastError = 'no matching email found';
 

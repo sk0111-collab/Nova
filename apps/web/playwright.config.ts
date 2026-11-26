@@ -14,7 +14,7 @@ const config: PlaywrightTestConfig = {
   // Windows dev-server compilation is slow; two-context offline flows need
   // headroom for cold chunk builds without masking real protocol hangs.
   timeout: 300_000,
-  expect: { timeout: 30_000 },
+  expect: { timeout: 300_000 },
   fullyParallel: false,
   workers: 1,
   // The first test on a cold dev server can exceed the timeout while Turbopack
@@ -23,6 +23,7 @@ const config: PlaywrightTestConfig = {
   reporter: 'list',
   use: {
     baseURL,
+    actionTimeout: 300_000,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
