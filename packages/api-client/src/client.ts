@@ -10,6 +10,7 @@ import type {
   CreateAttachmentResponse,
   CreateCommentRequest,
   CreatePostRequest,
+  CreateStoryRequest,
   Conversation,
   BlockList,
   Device,
@@ -21,6 +22,7 @@ import type {
   LoginSuccess,
   MfaRequired,
   MessageMeta,
+  NotificationList,
   Page,
   Post,
   PublicMediaUploadRequest,
@@ -32,9 +34,13 @@ import type {
   RegisterPushTokenRequest,
   RealtimeTicket,
   SendMessageRequest,
+  SearchUserList,
   SendMessageResult,
   Session,
   SignedPreKey,
+  Story,
+  StoryFeed,
+  StoryViewList,
   TokenPair,
   TotpConfirmResult,
   TotpSetup,
@@ -517,6 +523,85 @@ export class ApiClient {
       method: 'DELETE',
       auth: true,
     });
+  }
+
+  // ---- Feeds, stories, search and notifications (Sections 8.7-8.9) ----
+
+  homeFeed(page?: { limit?: number; cursor?: string }): Promise<Page<Post>> {
+    const params = new URLSearchParams();
+    if (page?.limit !== undefined) params.set('limit', String(page.limit));
+    if (page?.cursor !== undefined) params.set('cursor', page.cursor);
+    const suffix = params.size > 0 ? `?${params.toString()}` : '';
+    return this.request(`/feed/home${suffix}`, { auth: true });
+  }
+
+  exploreFeed(page?: { limit?: number; cursor?: string }): Promise<Page<Post>> {
+    const params = new URLSearchParams();
+    if (page?.limit !== undefined) params.set('limit', String(page.limit));
+    if (page?.cursor !== undefined) params.set('cursor', page.cursor);
+    const suffix = params.size > 0 ? `?${params.toString()}` : '';
+    return this.request(`/feed/explore${suffix}`, { auth: true });
+  }
+
+  createStory(input: CreateStoryRequest): Promise<Story> {
+    return this.request('/stories', { method: 'POST', auth: true, body: input });
+  }
+
+  storiesFeed(): Promise<StoryFeed> {
+    return this.request('/stories/feed', { auth: true });
+  }
+
+  viewStory(id: string): Promise<void> {
+    return this.request(`/stories/${encodeURIComponent(id)}/view`, {
+      method: 'POST',
+      auth: true,
+    });
+  }
+
+  storyViews(id: string): Promise<StoryViewList> {
+    return this.request(`/stories/${encodeURIComponent(id)}/views`, { auth: true });
+  }
+
+  deleteStory(id: string): Promise<void> {
+    return this.request(`/stories/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      auth: true,
+    });
+  }
+
+  searchUsers(q: string): Promise<SearchUserList> {
+    const params = new URLSearchParams();
+    params.set('q', q);
+    return this.request(`/search/users?${params.toString()}`, { auth: true });
+  }
+
+  searchPosts(q: string, page?: { limit?: number; cursor?: string }): Promise<Page<Post>> {
+    const params = new URLSearchParams();
+    params.set('q', q);
+    if (page?.limit !== undefined) params.set('limit', String(page.limit));
+    if (page?.cursor !== undefined) params.set('cursor', page.cursor);
+    return this.request(`/search/posts?${params.toString()}`, { auth: true });
+  }
+
+  searchHashtags(tag: string, page?: { limit?: number; cursor?: string }): Promise<Page<Post>> {
+    const params = new URLSearchParams();
+    if (page?.limit !== undefined) params.set('limit', String(page.limit));
+    if (page?.cursor !== undefined) params.set('cursor', page.cursor);
+    const suffix = params.size > 0 ? `?${params.toString()}` : '';
+    return this.request(`/search/hashtags/${encodeURIComponent(tag)}${suffix}`, { auth: true });
+  }
+
+  notifications(page?: { limit?: number; cursor?: string }): Promise<NotificationList> {
+    const params = new URLSearchParams();
+    if (page?.limit !== undefined) params.set('limit', String(page.limit));
+    if (page?.cursor !== undefined) params.set('cursor', page.cursor);
+    const suffix = params.size > 0 ? `?${params.toString()}` : '';
+    return this.request(`/notifications${suffix}`, { auth: true });
+  }
+
+  markNotificationsRead(upToId?: string): Promise<void> {
+    const body = upToId === undefined ? {} : { up_to_id: upToId };
+    return this.request('/notifications/read', { method: 'POST', auth: true, body });
   }
 
   // ---- Realtime ----

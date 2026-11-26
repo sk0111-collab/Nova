@@ -161,6 +161,75 @@ export interface CreateCommentRequest {
   body: string;
 }
 
+/** Stories (Section 8.7). */
+export interface Story {
+  id: string;
+  author_id: string;
+  storage_key: string;
+  kind: 'image' | 'video';
+  audience: 'public' | 'followers';
+  created_at: string;
+  expires_at: string;
+  viewed: boolean;
+  url: string;
+}
+
+export interface CreateStoryRequest {
+  storage_key: string;
+  kind: 'image' | 'video';
+  audience: 'public' | 'followers';
+}
+
+export interface StoryGroup {
+  author_id: string;
+  stories: Story[];
+}
+
+export interface StoryFeed {
+  items: StoryGroup[];
+}
+
+export interface StoryView {
+  viewer_id: string;
+  viewed_at: string;
+}
+
+export interface StoryViewList {
+  items: StoryView[];
+}
+
+/** Public search results (Section 8.9). */
+export interface SearchUser {
+  id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+}
+
+export interface SearchUserList {
+  items: SearchUser[];
+}
+
+/** Notification inbox (Section 8.8). */
+export type NotificationType =
+  'follow' | 'follow_request' | 'like' | 'comment' | 'new_device' | 'group_added';
+
+export interface NotificationItem {
+  id: string;
+  type: NotificationType;
+  actor_id: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
+  created_at: string;
+  read_at: string | null;
+}
+
+export interface NotificationList {
+  items: NotificationItem[];
+  next_cursor: string | null;
+  meta: { unread_count: number };
+}
+
 /** Exact minimal shape returned for an unreadable private profile. */
 export interface PublicProfile {
   id: string;

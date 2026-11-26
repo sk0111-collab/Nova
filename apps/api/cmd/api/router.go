@@ -90,8 +90,10 @@ func routeMatches(pattern, actual string) bool {
 // handlers[5] at /v1/messages, handlers[6] at /v1/realtime, handlers[7] at
 // /v1/receipts, handlers[8] at /v1/push, handlers[9] at /v1/attachments,
 // handlers[10] at /v1/follow-requests, handlers[11] at /v1/blocks,
-// handlers[12] at /v1/media, handlers[13] at /v1/posts, and handlers[14] at
-// /v1/comments. Tests omit them as needed.
+// handlers[12] at /v1/media, handlers[13] at /v1/posts, handlers[14] at
+// /v1/comments, handlers[15] at /v1/feed, handlers[16] at /v1/stories,
+// handlers[17] at /v1/search, and handlers[18] at /v1/notifications.
+// Tests omit them as needed.
 func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, handlers ...http.Handler) http.Handler {
 	router := chi.NewRouter()
 
@@ -254,6 +256,30 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 			// POST /comments: 60/hour per user (Section 9.4).
 			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 60, time.Hour, "/v1/comments"))
 			r.Mount("/", handlers[14])
+		})
+	}
+	if len(handlers) > 15 && handlers[15] != nil {
+		router.Route("/v1/feed", func(r chi.Router) {
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
+			r.Mount("/", handlers[15])
+		})
+	}
+	if len(handlers) > 16 && handlers[16] != nil {
+		router.Route("/v1/stories", func(r chi.Router) {
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
+			r.Mount("/", handlers[16])
+		})
+	}
+	if len(handlers) > 17 && handlers[17] != nil {
+		router.Route("/v1/search", func(r chi.Router) {
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
+			r.Mount("/", handlers[17])
+		})
+	}
+	if len(handlers) > 18 && handlers[18] != nil {
+		router.Route("/v1/notifications", func(r chi.Router) {
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
+			r.Mount("/", handlers[18])
 		})
 	}
 

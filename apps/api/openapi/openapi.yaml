@@ -2123,6 +2123,359 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /v1/feed/home:
+    get:
+      summary: List the home feed
+      description: |
+        Newest posts by the caller and accepted followees. Blocks in either
+        direction, deleted posts and deleted authors are excluded.
+      operationId: getHomeFeed
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Paginated posts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/feed/explore:
+    get:
+      summary: List the explore feed
+      description: |
+        Recent public posts from public profiles, excluding blocked users.
+        Followers-only posts are never returned.
+      operationId: getExploreFeed
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Paginated posts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/stories:
+    post:
+      summary: Create a story
+      description: |
+        Requires an access token, verified email and active account (A V S).
+        The storage key must reference a verified public-bucket object with
+        purpose "story" owned by the caller.
+      operationId: createStory
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStoryRequest"
+      responses:
+        "201":
+          description: Created story
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Story"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Email is unverified or account is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Public media object is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/stories/feed:
+    get:
+      summary: List non-expired stories grouped by author
+      description: |
+        Self and accepted followees, plus public stories from other users.
+        Blocked users are hidden in both directions. Each item includes a
+        `viewed` flag for the caller.
+      operationId: getStoriesFeed
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Grouped stories
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoryFeed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/stories/{id}/view:
+    post:
+      summary: Record a story view
+      description: Idempotent. Returns 404 for unreadable, deleted or expired stories.
+      operationId: viewStory
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: View recorded (or already present)
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Story not found or not visible to the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/stories/{id}/views:
+    get:
+      summary: List viewers of one of the caller's stories
+      operationId: getStoryViews
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Story viewers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoryViewList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Story not found or not owned by the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/stories/{id}:
+    delete:
+      summary: Delete one of the caller's stories
+      operationId: deleteStory
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Story deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Story not found or not owned by the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/search/users:
+    get:
+      summary: Search users by name
+      description: |
+        Prefix and pg_trgm similarity on username and display name. The limit
+        is fixed at 20. Blocked, suspended and deleted users are excluded.
+      operationId: searchUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+      responses:
+        "200":
+          description: Matching users
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchUserList"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/search/posts:
+    get:
+      summary: Search public post bodies
+      description: Full-text and trigram search of public posts from public profiles.
+      operationId: searchPosts
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Paginated posts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/search/hashtags/{tag}:
+    get:
+      summary: Search a hashtag
+      description: |
+        Accepts tags with or without a leading '#'. Returns the same paginated
+        public-post shape as post search.
+      operationId: searchHashtags
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          description: Hashtag name, optionally prefixed with '#'.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 51
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Paginated public posts carrying the hashtag
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/notifications:
+    get:
+      summary: List notification inbox rows
+      description: Newest first and cursor paginated. `meta.unread_count` is the caller's total unread count.
+      operationId: listNotifications
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Paginated notifications with unread count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationList"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/notifications/read:
+    post:
+      summary: Mark notifications read
+      description: |
+        Marks the caller's unread rows read through `up_to_id` using
+        (created_at, id) ordering, or all rows when it is omitted. A foreign
+        id affects nothing.
+      operationId: markNotificationsRead
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                up_to_id:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        "204":
+          description: Notifications marked read
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -3097,3 +3450,175 @@ components:
         next_cursor:
           type: string
           nullable: true
+
+    Story:
+      type: object
+      required:
+        - id
+        - author_id
+        - storage_key
+        - kind
+        - audience
+        - created_at
+        - expires_at
+        - viewed
+        - url
+      properties:
+        id:
+          type: string
+          format: uuid
+        author_id:
+          type: string
+          format: uuid
+        storage_key:
+          type: string
+          description: Key of the verified public-bucket object.
+        kind:
+          type: string
+          enum: [image, video]
+        audience:
+          type: string
+          enum: [public, followers]
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        viewed:
+          type: boolean
+          description: Whether the caller has viewed this story.
+        url:
+          type: string
+          description: Public-bucket URL of the story media.
+
+    CreateStoryRequest:
+      type: object
+      required: [storage_key, kind, audience]
+      properties:
+        storage_key:
+          type: string
+          description: Key from POST /v1/media/complete with purpose "story".
+        kind:
+          type: string
+          enum: [image, video]
+        audience:
+          type: string
+          enum: [public, followers]
+
+    StoryGroup:
+      type: object
+      required: [author_id, stories]
+      properties:
+        author_id:
+          type: string
+          format: uuid
+        stories:
+          type: array
+          items:
+            $ref: "#/components/schemas/Story"
+
+    StoryFeed:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoryGroup"
+
+    StoryView:
+      type: object
+      required: [viewer_id, viewed_at]
+      properties:
+        viewer_id:
+          type: string
+          format: uuid
+        viewed_at:
+          type: string
+          format: date-time
+
+    StoryViewList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoryView"
+
+    SearchUser:
+      type: object
+      required: [id, username, display_name, avatar_url]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+          nullable: true
+
+    SearchUserList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchUser"
+
+    NotificationItem:
+      type: object
+      required: [id, type, actor_id, entity_type, entity_id, created_at, read_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [follow, follow_request, like, comment, new_device, group_added]
+        actor_id:
+          type: string
+          format: uuid
+          nullable: true
+        entity_type:
+          type: string
+          nullable: true
+        entity_id:
+          type: string
+          format: uuid
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        read_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    NotificationMeta:
+      type: object
+      required: [unread_count]
+      properties:
+        unread_count:
+          type: integer
+          minimum: 0
+          description: Total unread notifications for the caller, not page-scoped.
+
+    NotificationList:
+      type: object
+      required: [items, next_cursor, meta]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationItem"
+        next_cursor:
+          type: string
+          nullable: true
+        meta:
+          $ref: "#/components/schemas/NotificationMeta"

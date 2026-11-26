@@ -25,6 +25,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/notifications"
 	"github.com/nova/nova/apps/api/internal/platform"
 	"github.com/nova/nova/apps/api/internal/realtime"
+	"github.com/nova/nova/apps/api/internal/search"
 	"github.com/nova/nova/apps/api/internal/social"
 	"github.com/nova/nova/apps/api/internal/users"
 )
@@ -91,6 +92,11 @@ func run() error {
 	publicMediaService := media.NewPublicService(database, blob)
 	postService := social.NewService(database, blob, pushService)
 	posts := social.NewHandler(postService, identity.RequireAuth)
+	feed := social.NewFeedHandler(postService, identity.RequireAuth)
+	stories := social.NewStoriesHandler(postService, identity.RequireAuth)
+	searchService := search.NewService(database)
+	searchRoutes := search.NewHandler(searchService, identity.RequireAuth)
+	inbox := notifications.NewInboxHandler(pushService, identity.RequireAuth)
 	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
 		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth, posts.RegisterUserPosts),
 		devices.NewHandler(deviceService, identity.RequireAuth),
@@ -105,7 +111,11 @@ func run() error {
 		users.NewBlocksHandler(profiles, identity.RequireAuth),
 		media.NewPublicHandler(publicMediaService, identity.RequireAuth),
 		posts,
-		social.NewCommentsHandler(postService, identity.RequireAuth))
+		social.NewCommentsHandler(postService, identity.RequireAuth),
+		feed,
+		stories,
+		searchRoutes,
+		inbox)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,
