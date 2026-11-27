@@ -320,10 +320,35 @@ A task is checked only after its verification command passes, lint passes, tests
 
 ## P9 — Groups
 
-- [ ] P9-T1 — Group create/members/roles/rename + `group_events`
-- [ ] P9-T2 — Group sending via per-device fan-out (reuses `/messages`) with `device_mismatch` on membership change
-- [ ] P9-T3 — Web + mobile group UI (create, info, add/remove, leave, system messages)
-- [ ] P9-T4 — Document the group security limits in `docs/THREAT_MODEL.md`
+- [x] P9-T1 — Group create/members/roles/rename + `group_events`
+- [x] P9-T2 — Group sending via per-device fan-out (reuses `/messages`) with `device_mismatch` on membership change
+- [x] P9-T3 — Web + mobile group UI (create, info, add/remove, leave, system messages)
+- [x] P9-T4 — Document the group security limits in `docs/THREAT_MODEL.md`
+
+> Verification note (P9-T1/T2): group schema/migration 0003 is reused; the
+> permission matrix, lifecycle events, per-device fan-out, and removed-member
+> BOLA tests pass (`ok github.com/nova/nova/apps/api/internal/messaging 12.828s`).
+> The full Go integration suite rerun finished
+> 2026-11-27T13:12:56+05:45 with `INTEGRATION_EXIT=0` and every package `ok`.
+> `gofmt -l .`, `go test ./...`, `go vet -tags=integration`, OpenAPI validation,
+> and `golangci-lint` all pass.
+
+> Verification note (P9-T3): web create/info/manage screens and mobile group
+> routes/panels are implemented; group system messages dedupe by event id and
+> group info does not fetch bundles for every member. The group Playwright test
+> runs against the detached `next dev` server with `E2E_NO_WEBSERVER=1` and
+> reports `1 passed` (2026-11-27T15:25+05:45): create, add member, rename, add
+> Carol, remove Bob, system messages, and out-of-band send checks (removed
+> member 404; owner `device_mismatch` 409). Root `pnpm lint`, `pnpm typecheck`,
+> and `pnpm test` pass (web 48, mobile 83 incl. group event tests, crypto 11).
+> `apps/mobile/scripts/verify-groups.ps1` and `apps/mobile/MANUAL_P9.md`
+> document the manual API/device checklist; Android on-device verification is
+> still blocked as recorded under P8-T9 and is not claimed here.
+
+> Verification note (P9-T4): `docs/THREAT_MODEL.md` records the 256-member cap,
+> removal/fan-out limits, stale-device mismatch behavior, server-visible group
+> metadata, the authority matrix, and the absence of forward secrecy in the dev
+> engine; MLS evaluation remains explicitly pending.
 
 **DoD P9:** groups of up to 256 work; removed members cannot receive future messages.
 
