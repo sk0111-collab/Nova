@@ -95,11 +95,7 @@ func (s *Service) NotifyNewMessage(ctx context.Context, userID string) error {
 		return fmt.Errorf("iterate push tokens: %w", err)
 	}
 
-	payload := NewPayload(NewMessage)
-	return s.Pusher.Send(ctx, tokens, platform.PushMessage{
-		Type:  string(payload.Type),
-		Title: payload.Title,
-	})
+	return s.Pusher.Send(ctx, tokens, PusherMessage(NewMessage))
 }
 
 // NotifyNotification sends the generic Section 8.8 "notification" signal.
@@ -134,11 +130,7 @@ func (s *Service) NotifyNotification(ctx context.Context, userID string) error {
 		return nil
 	}
 
-	payload := NewPayload(Notification)
-	return s.Pusher.Send(ctx, tokens, platform.PushMessage{
-		Type:  string(payload.Type),
-		Title: payload.Title,
-	})
+	return s.Pusher.Send(ctx, tokens, PusherMessage(Notification))
 }
 
 // ownedDevice returns the UUID of an active device owned by userID.

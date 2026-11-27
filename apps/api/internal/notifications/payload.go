@@ -2,6 +2,8 @@
 // device push tokens used to deliver them (Section 8.8 of NOVA_BUILD_SPEC.md).
 package notifications
 
+import "github.com/nova/nova/apps/api/internal/platform"
+
 // PayloadType is the only kind of signal a push is allowed to carry.
 type PayloadType string
 
@@ -26,4 +28,12 @@ type Payload struct {
 // into a push notification.
 func NewPayload(kind PayloadType) Payload {
 	return Payload{Type: kind, Title: GenericTitle}
+}
+
+// PusherMessage is the only bridge from a payload to a Pusher. It copies just
+// the two allowed fields so a later addition to platform.PushMessage cannot
+// inherit private data from here.
+func PusherMessage(kind PayloadType) platform.PushMessage {
+	payload := NewPayload(kind)
+	return platform.PushMessage{Type: string(payload.Type), Title: payload.Title}
 }

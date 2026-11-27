@@ -80,6 +80,7 @@ jobs:
           cache-dependency-path: apps/api/go.sum
 
       - run: pnpm install --frozen-lockfile
+      - run: make test-payload-privacy
       - run: make test
       - run: make test-integration
 
