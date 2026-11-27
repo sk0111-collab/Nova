@@ -314,12 +314,17 @@ func TestOutboxPublisherDeliversWhenImmediatePathDisabled(t *testing.T) {
 	frameCh := make(chan map[string]json.RawMessage, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		var f map[string]json.RawMessage
-		if err := wsjson.Read(ctx, connB, &f); err != nil {
-			errCh <- err
-			return
+		for {
+			var f map[string]json.RawMessage
+			if err := wsjson.Read(ctx, connB, &f); err != nil {
+				errCh <- err
+				return
+			}
+			if rtFrameType(f) == "envelope" && rtOptionalString(f, "ciphertext") == ciphertext {
+				frameCh <- f
+				return
+			}
 		}
-		frameCh <- f
 	}()
 
 	select {
@@ -608,10 +613,28 @@ func rtTicket(t *testing.T, router http.Handler, token, deviceID string) string 
 
 func rtExpectHello(t *testing.T, ctx context.Context, conn *websocket.Conn, deviceID string) {
 	t.Helper()
-	hello := rtReadFrame(t, ctx, conn)
-	if rtFrameType(hello) != "hello" || rtString(t, hello, "device_id") != deviceID {
-		t.Fatalf("hello frame = %#v", hello)
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		frame := rtReadFrame(t, ctx, conn)
+		if rtFrameType(frame) == "hello" && rtOptionalString(frame, "device_id") == deviceID {
+			return
+		}
+		// Other devices share the dev:* Redis channel; stale frames from an
+		// earlier test or process must not be mistaken for this socket's hello.
 	}
+	t.Fatalf("hello frame for device %s not received before deadline", deviceID)
+}
+
+func rtOptionalString(frame map[string]json.RawMessage, key string) string {
+	raw, ok := frame[key]
+	if !ok {
+		return ""
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return ""
+	}
+	return value
 }
 
 func rtReadFrame(t *testing.T, ctx context.Context, conn *websocket.Conn) map[string]json.RawMessage {
