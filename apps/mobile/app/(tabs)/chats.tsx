@@ -1,7 +1,7 @@
 import type { Conversation } from '@nova/api-client';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { mobileSessionApi } from '@/api/client';
 import { subscribeChatEvents } from '@/chat/events';
@@ -49,7 +49,17 @@ export default function ChatsScreen(): React.JSX.Element {
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.bg }]}>
-      <Text style={[styles.title, { color: theme.ink }]}>Chats</Text>
+      <View style={styles.titleRow}>
+        <Text style={[styles.title, { color: theme.ink }]}>Chats</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="New group"
+          onPress={() => router.push('/chat/new-group')}
+          style={[styles.newGroup, { borderColor: theme.accent }]}
+        >
+          <Text style={{ color: theme.accent, fontWeight: '600' }}>New group</Text>
+        </Pressable>
+      </View>
       {error !== null ? (
         <Pressable onPress={() => void load()} accessibilityRole="button">
           <Text style={{ color: theme.danger }}>{error} — tap to retry</Text>
@@ -75,6 +85,12 @@ export default function ChatsScreen(): React.JSX.Element {
             >
               <Text style={[styles.rowTitle, { color: theme.ink }]}>
                 {item.conversation.name ?? 'Conversation'}
+                {item.conversation.type === 'group' ? (
+                  <Text style={{ color: theme.muted, fontWeight: '400' }}>
+                    {'  '}
+                    {item.conversation.members.length} members
+                  </Text>
+                ) : null}
               </Text>
               <Text numberOfLines={1} style={{ color: theme.muted }}>
                 {hidePreviews ? 'Message preview hidden' : item.preview || 'No messages yet'}
@@ -89,7 +105,14 @@ export default function ChatsScreen(): React.JSX.Element {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, padding: 16 },
-  title: { fontSize: 28, fontWeight: '700', marginBottom: 12 },
+  title: { fontSize: 28, fontWeight: '700' },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  newGroup: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
   row: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   rowTitle: { fontSize: 16, fontWeight: '600', marginBottom: 4 },
 });

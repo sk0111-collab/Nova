@@ -164,10 +164,13 @@ export async function storeSystemMessage(input: {
   senderDeviceId: string;
   text: string;
   occurredAt: string;
+  eventId?: string;
 }): Promise<void> {
   const db = await getMessagesDb();
   const record: LocalMessage = {
-    id: `system:${input.conversationId}:${input.senderDeviceId}`,
+    id: input.eventId
+      ? `system:${input.conversationId}:event:${input.eventId}`
+      : `system:${input.conversationId}:${input.senderDeviceId}`,
     serverMessageId: null,
     conversationId: input.conversationId,
     senderUserId: input.senderUserId,

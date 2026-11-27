@@ -388,6 +388,93 @@ button {
   padding: var(--space-4);
 }
 
+/* ---- P9 groups ---- */
+
+.chat-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.chat-sidebar-header h1 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.group-badge {
+  margin-left: var(--space-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.group-panel,
+.group-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.group-panel {
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--line);
+}
+
+.group-inline {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.group-inline input {
+  flex: 1;
+  min-width: 0;
+}
+
+.group-members,
+.group-search-results,
+.group-selected,
+.group-events {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group-member,
+.group-search-results li,
+.group-selected li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.group-member > span:first-child,
+.group-search-results li > span:first-child,
+.group-selected li > span:first-child {
+  flex: 1;
+}
+
+.group-role {
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.group-events li {
+  padding: var(--space-2) var(--space-3);
+  color: var(--muted);
+  border-left: 2px solid var(--line);
+}
+
 .safety-card-title {
   margin: 0 0 var(--space-2);
   font-size: 15px;

@@ -67,16 +67,12 @@ export function ConversationList() {
 
       <div className="chat-shell">
         <section className="chat-sidebar" aria-label="Conversations">
-          <h1
-            style={{
-              fontSize: 18,
-              padding: 'var(--space-4)',
-              margin: 0,
-              borderBottom: '1px solid var(--line)',
-            }}
-          >
-            Chats
-          </h1>
+          <div className="chat-sidebar-header">
+            <h1>Chats</h1>
+            <Link href="/app/chats/new" className="btn btn-secondary" data-testid="new-group-link">
+              New group
+            </Link>
+          </div>
           {state === 'loading' ? (
             <p role="status" style={{ padding: 'var(--space-4)' }}>
               Loading conversations…
@@ -103,10 +99,17 @@ export function ConversationList() {
                     .map((member) => member.display_name || member.username)
                     .join(', ') ??
                   'Conversation';
+                const groupLabel =
+                  conversation.type === 'group' ? `${conversation.members.length} members` : null;
                 return (
                   <li key={conversation.id}>
                     <Link className="conversation-item" href={`/app/chats/${conversation.id}`}>
-                      <span className="conversation-title">{title}</span>
+                      <span className="conversation-title">
+                        {title}
+                        {groupLabel !== null ? (
+                          <span className="group-badge">{groupLabel}</span>
+                        ) : null}
+                      </span>
                       <span className="conversation-preview">
                         {previews[conversation.id] || 'No messages yet'}
                       </span>

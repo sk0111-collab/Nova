@@ -21,10 +21,12 @@ import {
   markMessageSending,
   markMessageSent,
   storeOutgoingMessage,
+  storeSystemMessage,
   type LocalMessage,
 } from '@/lib/db/messages';
 import { Composer } from './composer';
 import { emitChatEvent, setActiveConversation, subscribeChatEvents } from './events';
+import { groupEventText } from './group-events';
 import { uploadEncryptedFile } from './media';
 import { MessageBubble } from './message-bubble';
 import { mediaBody, textBody } from './message-body';
@@ -59,6 +61,25 @@ export function ChatRoom({ conversationId }: { conversationId: string }) {
     setMessages(items);
     messagesEnd.current?.scrollIntoView({ block: 'end' });
   }, [conversationId]);
+
+  const syncGroupEvents = useCallback(
+    async (conversation: Conversation) => {
+      if (conversation.type !== 'group' || conversation.events === undefined) {
+        return;
+      }
+      for (const event of conversation.events) {
+        await storeSystemMessage({
+          conversationId: conversation.id,
+          senderUserId: event.actor_user_id,
+          senderDeviceId: `group-event:${event.actor_user_id}`,
+          text: groupEventText(event, user?.id),
+          occurredAt: event.created_at,
+          eventId: event.id,
+        });
+      }
+    },
+    [user?.id],
+  );
 
   /** Uses only locally pinned identities, so this never burns a one-time prekey. */
   const refreshSafetyNumber = useCallback(
@@ -112,6 +133,7 @@ export function ChatRoom({ conversationId }: { conversationId: string }) {
         }
         conversationRef.current = conv;
         setConversation(conv);
+        await syncGroupEvents(conv);
         await refreshMessages();
         if (!cancelled) {
           setLoadState('ready');
@@ -143,6 +165,10 @@ export function ChatRoom({ conversationId }: { conversationId: string }) {
       if (event.conversationId !== conversationId) {
         return;
       }
+      if (event.kind === 'group-changed') {
+        void load();
+        return;
+      }
       if (event.kind === 'identity-change') {
         void (async () => {
           const number = await safetyNumberForBase64(event.identityKey);
@@ -166,7 +192,14 @@ export function ChatRoom({ conversationId }: { conversationId: string }) {
       unsubscribe();
       setActiveConversation(null);
     };
-  }, [conversationId, reconcileMeta, refreshMessages, refreshSafetyNumber, user?.id]);
+  }, [
+    conversationId,
+    reconcileMeta,
+    refreshMessages,
+    refreshSafetyNumber,
+    syncGroupEvents,
+    user?.id,
+  ]);
 
   async function sendBody(bodyJson: string, retryOf?: LocalMessage) {
     if (conversation === null || deviceId === null || user === null) {
@@ -192,8 +225,18 @@ export function ChatRoom({ conversationId }: { conversationId: string }) {
     await refreshMessages();
 
     try {
+      // Group membership can change while the room is open. Refetch before
+      // deriving recipient devices so a stale member list cannot cause a
+      // device_mismatch or target a removed member (Section 8.5).
+      let currentConversation = conversation;
+      if (conversation.type === 'group') {
+        currentConversation = await api.conversation(conversationId);
+        conversationRef.current = currentConversation;
+        setConversation(currentConversation);
+        await syncGroupEvents(currentConversation);
+      }
       const result = await sendEncryptedBody({
-        conversation,
+        conversation: currentConversation,
         bodyJson,
         localDeviceId: deviceId,
         currentUserId: user.id,
@@ -272,12 +315,13 @@ export function ChatRoom({ conversationId }: { conversationId: string }) {
             <Link
               href={`/app/chats/${conversationId}/info`}
               className="safety-lock"
-              aria-label="View safety numbers"
+              data-testid="conversation-info-link"
+              aria-label={conversation?.type === 'group' ? 'Group info' : 'View safety numbers'}
               title={
                 safetyNumber === null ? 'View safety numbers' : `Safety number: ${safetyNumber}`
               }
             >
-              🔒
+              {conversation?.type === 'group' ? 'ⓘ' : '🔒'}
             </Link>
             <h1 style={{ fontSize: 18, margin: 0 }}>{title}</h1>
           </header>

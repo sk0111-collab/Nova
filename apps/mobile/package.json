@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand",
     "verify:auth": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-auth.ps1",
-    "verify:settings": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-settings.ps1"
+    "verify:settings": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-settings.ps1",
+    "verify:groups": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-groups.ps1"
   },
   "dependencies": {
     "@expo/metro-runtime": "58.0.17",

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { request, type APIRequestContext } from '@playwright/test';
 import type { TestAccount } from './auth';
 import { verificationTokenPattern, waitForEmailToken } from './mailpit';
@@ -28,6 +29,8 @@ export async function retryTransient<T>(run: () => Promise<T>, attempts = 5): Pr
 export interface ApiSession {
   accessToken: string;
   userId: string;
+  /** Raw HttpOnly web session cookie, for seeding a browser context. */
+  refreshCookie?: string | undefined;
 }
 
 interface LoginBody {
@@ -52,10 +55,31 @@ export async function apiLogin(account: TestAccount): Promise<ApiSession> {
       throw new Error(`API login failed (${response.status()}): ${await response.text()}`);
     }
     const body = (await response.json()) as LoginBody;
-    return { accessToken: body.access_token, userId: body.user.id };
+    const cookieHeader = response.headers()['set-cookie'] ?? '';
+    const cookie = cookieHeader.match(/(?:^|;\s*)nova_rt=([^;]+)/)?.[1];
+    return { accessToken: body.access_token, userId: body.user.id, refreshCookie: cookie };
   } finally {
     await context.dispose();
   }
+}
+
+/**
+ * Refreshes a browser context's seeded web session and returns its access
+ * token. Refresh rotation carries the context's registered devices to the new
+ * session (Section 8.1), which the out-of-band send checks require.
+ */
+export async function apiRefreshAccessToken(context: APIRequestContext): Promise<string> {
+  const response = await retryTransient(() =>
+    context.post(`${API_URL}/v1/auth/refresh`, {
+      headers: { 'X-Nova-Client': 'web' },
+      data: {},
+    }),
+  );
+  if (!response.ok()) {
+    throw new Error(`API refresh failed (${response.status()}): ${await response.text()}`);
+  }
+  const body = (await response.json()) as { access_token: string };
+  return body.access_token;
 }
 
 /** Confirms a lost register/verify response actually succeeded before failing. */
@@ -140,6 +164,73 @@ export async function apiMessageMeta(
     }
     const body = (await response.json()) as { items: MessageMetaItem[] };
     return body.items ?? [];
+  } finally {
+    await context.dispose();
+  }
+}
+
+/** Returns the first active device id for an account, for out-of-band sends. */
+export async function apiFirstDeviceId(token: string): Promise<string> {
+  const context = await request.newContext({
+    baseURL: API_URL,
+    timeout: API_TIMEOUT_MS,
+    extraHTTPHeaders: {
+      Authorization: `Bearer ${token}`,
+      'X-Nova-Client': 'web',
+    },
+  });
+  try {
+    const response = await context.get('/v1/devices');
+    if (!response.ok()) {
+      throw new Error(`Device list failed (${response.status()}): ${await response.text()}`);
+    }
+    const body = (await response.json()) as { items: { id: string; status: string }[] };
+    const device = body.items.find((item) => item.status === 'active') ?? body.items[0];
+    if (device === undefined) {
+      throw new Error('Device list returned no devices');
+    }
+    return device.id;
+  } finally {
+    await context.dispose();
+  }
+}
+
+/** Sends an encrypted-shape message out of band; returns the HTTP status only. */
+export async function apiSendMessageStatus(
+  token: string,
+  input: {
+    conversation_id: string;
+    sender_device_id: string;
+    client_message_id: string;
+  },
+): Promise<number> {
+  const context = await request.newContext({
+    baseURL: API_URL,
+    timeout: API_TIMEOUT_MS,
+    extraHTTPHeaders: {
+      Authorization: `Bearer ${token}`,
+      'X-Nova-Client': 'web',
+    },
+  });
+  try {
+    const response = await context.post('/v1/messages', {
+      data: {
+        conversation_id: input.conversation_id,
+        sender_device_id: input.sender_device_id,
+        client_message_id: input.client_message_id,
+        // One well-formed dummy envelope clears request validation so the test
+        // observes the server's membership decision, not a schema error.
+        envelopes: [
+          {
+            recipient_device_id: randomUUID(),
+            envelope_type: 1,
+            ciphertext: 'AA==',
+          },
+        ],
+      },
+    });
+    await response.text();
+    return response.status();
   } finally {
     await context.dispose();
   }

@@ -3,6 +3,7 @@
 export type ChatEvent =
   | { kind: 'message'; conversationId: string }
   | { kind: 'receipt'; conversationId: string; messageId: string }
+  | { kind: 'group-changed'; conversationId: string }
   | { kind: 'devices-changed' }
   | {
       kind: 'identity-change';

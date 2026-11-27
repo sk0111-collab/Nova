@@ -19,8 +19,10 @@ import {
   markMessageFailed,
   markMessageSent,
   storeOutgoingMessage,
+  storeSystemMessage,
   type LocalMessage,
 } from '@/db/messages';
+import { groupEventText } from '@/groups/event-text';
 import { useSession } from '@/session/session';
 import { useTheme } from '@/theme';
 
@@ -48,6 +50,25 @@ export default function ChatScreen(): React.JSX.Element {
       listRef.current?.scrollToIndex({ index: items.length - 1, animated: false });
     }
   }, [conversationId]);
+
+  const syncGroupEvents = useCallback(
+    async (conversation: Conversation) => {
+      if (conversation.type !== 'group' || conversation.events === undefined) {
+        return;
+      }
+      for (const event of conversation.events) {
+        await storeSystemMessage({
+          conversationId: conversation.id,
+          senderUserId: event.actor_user_id,
+          senderDeviceId: `group-event:${event.actor_user_id}`,
+          text: groupEventText(event, user?.id),
+          occurredAt: event.created_at,
+          eventId: event.id,
+        });
+      }
+    },
+    [user?.id],
+  );
 
   const reconcileMeta = useCallback(async () => {
     if (conversationId === '') {
@@ -79,6 +100,7 @@ export default function ChatScreen(): React.JSX.Element {
           return;
         }
         setConversation(conv);
+        await syncGroupEvents(conv);
         await refresh();
       } catch (err) {
         if (!cancelled) {
@@ -87,6 +109,21 @@ export default function ChatScreen(): React.JSX.Element {
       }
     })();
     const unsubscribe = subscribeChatEvents((event) => {
+      if (event.kind === 'group-changed' && event.conversationId === conversationId) {
+        void (async () => {
+          try {
+            const updated = await mobileSessionApi.api.conversation(conversationId);
+            if (!cancelled) {
+              setConversation(updated);
+              await syncGroupEvents(updated);
+              await refresh();
+            }
+          } catch {
+            // The next full load or send will reconcile membership.
+          }
+        })();
+        return;
+      }
       if (
         event.kind === 'devices-changed' ||
         ('conversationId' in event && event.conversationId === conversationId)
@@ -99,7 +136,7 @@ export default function ChatScreen(): React.JSX.Element {
       unsubscribe();
       setActiveConversation(null);
     };
-  }, [conversationId, refresh]);
+  }, [conversationId, refresh, syncGroupEvents]);
 
   const sendBody = useCallback(
     async (bodyJson: string): Promise<void> => {
@@ -119,8 +156,16 @@ export default function ChatScreen(): React.JSX.Element {
       });
       await refresh();
       try {
+        // Membership can change while the chat is open. Refetch groups before
+        // deriving recipient devices so removed members are never targeted.
+        let currentConversation = conversation;
+        if (conversation.type === 'group') {
+          currentConversation = await mobileSessionApi.api.conversation(conversationId);
+          setConversation(currentConversation);
+          await syncGroupEvents(currentConversation);
+        }
         const result = await sendEncryptedBody({
-          conversation,
+          conversation: currentConversation,
           bodyJson,
           localDeviceId: deviceId,
           currentUserId: user.id,
@@ -134,7 +179,7 @@ export default function ChatScreen(): React.JSX.Element {
       }
       await refresh();
     },
-    [conversation, conversationId, deviceId, user, reconcileMeta, refresh],
+    [conversation, conversationId, deviceId, user, reconcileMeta, refresh, syncGroupEvents],
   );
 
   async function send(): Promise<void> {
@@ -223,6 +268,17 @@ export default function ChatScreen(): React.JSX.Element {
         <Text style={[styles.headerTitle, { color: theme.ink }]} numberOfLines={1}>
           {conversation?.name ?? 'Conversation'}
         </Text>
+        {conversation?.type === 'group' ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Group info"
+            onPress={() =>
+              router.push({ pathname: '/chat/[id]/info', params: { id: conversationId } })
+            }
+          >
+            <Text style={{ color: theme.accent, fontSize: 20 }}>ⓘ</Text>
+          </Pressable>
+        ) : null}
       </View>
       {notice !== null ? <Text style={{ color: theme.danger }}>{notice}</Text> : null}
       <FlatList
@@ -233,6 +289,16 @@ export default function ChatScreen(): React.JSX.Element {
         renderItem={({ item }) => {
           const mine = item.senderUserId === user?.id;
           const parsed = parseBody(item.bodyJson);
+          if (parsed?.type === 'system') {
+            return (
+              <View
+                accessibilityRole="status"
+                style={[styles.systemMessage, { backgroundColor: theme.surface }]}
+              >
+                <Text style={{ color: theme.muted, textAlign: 'center' }}>{parsed.body}</Text>
+              </View>
+            );
+          }
           return (
             <View
               style={[
@@ -314,6 +380,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 17, fontWeight: '600', flexShrink: 1 },
   bubble: { maxWidth: '80%', borderRadius: 12, padding: 10, margin: 6 },
+  systemMessage: { alignSelf: 'center', borderRadius: 10, padding: 8, margin: 6, maxWidth: '90%' },
   composer: { flexDirection: 'row', gap: 6, padding: 12, alignItems: 'center' },
   iconButton: {
     width: 36,

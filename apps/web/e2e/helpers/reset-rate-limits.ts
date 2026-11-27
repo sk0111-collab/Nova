@@ -67,6 +67,7 @@ async function warmAppRoutes(): Promise<void> {
     '/login',
     '/register',
     '/app/chats',
+    '/app/chats/new',
     '/app/chats/00000000-0000-0000-0000-000000000000',
     '/app/chats/00000000-0000-0000-0000-000000000000/info',
     '/app/settings',
