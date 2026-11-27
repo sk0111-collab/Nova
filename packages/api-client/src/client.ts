@@ -13,6 +13,8 @@ import type {
   CreateStoryRequest,
   Conversation,
   BlockList,
+  AddGroupMembersRequest,
+  CreateGroupRequest,
   Device,
   DeviceBundle,
   FollowRequestList,
@@ -44,6 +46,8 @@ import type {
   TokenPair,
   TotpConfirmResult,
   TotpSetup,
+  UpdateGroupNameRequest,
+  UpdateGroupRoleRequest,
   User,
   WebAuthnCredentialJSON,
   WebAuthnLoginBeginResult,
@@ -410,6 +414,47 @@ export class ApiClient {
 
   conversation(id: string): Promise<Conversation> {
     return this.request(`/conversations/${encodeURIComponent(id)}`, { auth: true });
+  }
+
+  createGroup(input: CreateGroupRequest): Promise<Conversation> {
+    return this.request('/conversations', { method: 'POST', auth: true, body: input });
+  }
+
+  addGroupMembers(id: string, input: AddGroupMembersRequest): Promise<Conversation> {
+    return this.request(`/conversations/${encodeURIComponent(id)}/members`, {
+      method: 'POST',
+      auth: true,
+      body: input,
+    });
+  }
+
+  removeGroupMember(id: string, userId: string): Promise<void> {
+    return this.request(
+      `/conversations/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`,
+      {
+        method: 'DELETE',
+        auth: true,
+      },
+    );
+  }
+
+  renameGroup(id: string, input: UpdateGroupNameRequest): Promise<Conversation> {
+    return this.request(`/conversations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      auth: true,
+      body: input,
+    });
+  }
+
+  setGroupRole(id: string, userId: string, input: UpdateGroupRoleRequest): Promise<Conversation> {
+    return this.request(
+      `/conversations/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`,
+      {
+        method: 'PATCH',
+        auth: true,
+        body: input,
+      },
+    );
   }
 
   meta(id: string, page?: { limit?: number; cursor?: string }): Promise<Page<MessageMeta>> {

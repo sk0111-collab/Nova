@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
@@ -26,9 +27,13 @@ func NewHandler(service *Service, requireAuth func(http.Handler) http.Handler) h
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
 		r.Use(requireAuth)
-		r.Post("/", h.createDirect)
+		r.Post("/", h.createConversation)
 		r.Get("/", h.list)
 		r.Get("/{id}", h.get)
+		r.Patch("/{id}", h.rename)
+		r.Post("/{id}/members", h.addMembers)
+		r.Delete("/{id}/members/{user_id}", h.removeMember)
+		r.Patch("/{id}/members/{user_id}", h.setRole)
 		r.Get("/{id}/meta", h.meta)
 	})
 	return r
@@ -57,9 +62,25 @@ func NewReceiptsHandler(service *Service, requireAuth func(http.Handler) http.Ha
 	return r
 }
 
-type createDirectBody struct {
-	Type   string `json:"type" validate:"required,oneof=direct"`
-	UserID string `json:"user_id" validate:"required"`
+type createConversationBody struct {
+	Type      string   `json:"type" validate:"required"`
+	UserID    string   `json:"user_id"`
+	Name      string   `json:"name"`
+	MemberIDs []string `json:"member_ids"`
+}
+
+// Payload shape is validated inside the service after the group role check,
+// so a non-member always receives 404 rather than a validation hint.
+type membersBody struct {
+	UserIDs []string `json:"user_ids"`
+}
+
+type renameBody struct {
+	Name string `json:"name"`
+}
+
+type roleBody struct {
+	Role string `json:"role"`
 }
 
 type envelopeBody struct {
@@ -130,14 +151,91 @@ func (h *Handler) send(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, result)
 }
 
-func (h *Handler) createDirect(w http.ResponseWriter, r *http.Request) {
-	var req createDirectBody
+func (h *Handler) createConversation(w http.ResponseWriter, r *http.Request) {
+	var req createConversationBody
 	if err := decodeAndValidate(w, r, &req); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
 	userID, _ := auth.UserIDFromContext(r.Context())
-	conversation, err := h.service.CreateDirect(r.Context(), userID, req.UserID)
+	switch req.Type {
+	case "direct":
+		if req.UserID == "" || req.Name != "" || len(req.MemberIDs) != 0 {
+			httpx.WriteError(w, httpx.ValidationError("Invalid direct conversation request", nil))
+			return
+		}
+		conversation, err := h.service.CreateDirect(r.Context(), userID, req.UserID)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, conversation)
+	case "group":
+		if req.UserID != "" || strings.TrimSpace(req.Name) == "" ||
+			len(req.MemberIDs) < 1 || len(req.MemberIDs) > MaxGroupMembers-1 {
+			httpx.WriteError(w, httpx.ValidationError("Invalid group conversation request", nil))
+			return
+		}
+		conversation, err := h.service.CreateGroup(r.Context(), userID, req.Name, req.MemberIDs)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusCreated, conversation)
+	default:
+		httpx.WriteError(w, httpx.ValidationError("Invalid conversation type", nil))
+	}
+}
+
+func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
+	var req membersBody
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, _ := auth.UserIDFromContext(r.Context())
+	conversation, err := h.service.AddMembers(r.Context(), userID, chi.URLParam(r, "id"), req.UserIDs)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, conversation)
+}
+
+func (h *Handler) removeMember(w http.ResponseWriter, r *http.Request) {
+	userID, _ := auth.UserIDFromContext(r.Context())
+	if err := h.service.RemoveMember(r.Context(), userID, chi.URLParam(r, "id"),
+		chi.URLParam(r, "user_id")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) rename(w http.ResponseWriter, r *http.Request) {
+	var req renameBody
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, _ := auth.UserIDFromContext(r.Context())
+	conversation, err := h.service.RenameGroup(r.Context(), userID, chi.URLParam(r, "id"), req.Name)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, conversation)
+}
+
+func (h *Handler) setRole(w http.ResponseWriter, r *http.Request) {
+	var req roleBody
+	if err := decodeAndValidate(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	userID, _ := auth.UserIDFromContext(r.Context())
+	conversation, err := h.service.SetMemberRole(r.Context(), userID, chi.URLParam(r, "id"),
+		chi.URLParam(r, "user_id"), req.Role)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -209,6 +307,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, httpx.NotFoundError("Not found"))
 	case errors.Is(err, ErrInactive):
 		httpx.WriteError(w, httpx.NotFoundError("Not found"))
+	case errors.Is(err, ErrForbidden):
+		httpx.WriteError(w, httpx.ForbiddenError("Insufficient conversation role"))
 	case errors.Is(err, ErrInvalidRequest):
 		httpx.WriteError(w, httpx.ValidationError("Invalid request", nil))
 	default:

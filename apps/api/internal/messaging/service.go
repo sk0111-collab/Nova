@@ -34,16 +34,19 @@ type Member struct {
 	Username    string  `json:"username"`
 	DisplayName string  `json:"display_name"`
 	AvatarURL   *string `json:"avatar_url"`
+	Role        string  `json:"role,omitempty"`
 }
 
 // Conversation is the API view of a conversation.
 type Conversation struct {
-	ID            string    `json:"id"`
-	Type          string    `json:"type"`
-	Name          *string   `json:"name"`
-	Members       []Member  `json:"members"`
-	LastMessageAt time.Time `json:"last_message_at"`
-	UnreadCount   int       `json:"unread_count"`
+	ID            string       `json:"id"`
+	Type          string       `json:"type"`
+	Name          *string      `json:"name"`
+	Role          string       `json:"role,omitempty"`
+	Members       []Member     `json:"members"`
+	Events        []GroupEvent `json:"events,omitempty"`
+	LastMessageAt time.Time    `json:"last_message_at"`
+	UnreadCount   int          `json:"unread_count"`
 }
 
 // conversationRow is the intermediate query result before member hydration.
@@ -219,7 +222,7 @@ func (s *Service) List(ctx context.Context, callerID string, page httpx.PagePara
 		rowsData = rowsData[:page.Limit]
 	}
 
-	items, err := s.hydrate(ctx, rowsData)
+	items, err := s.hydrate(ctx, caller, rowsData)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -280,15 +283,23 @@ func (s *Service) conversationByID(ctx context.Context, caller, id uuid.UUID) (*
 	}
 	rows.Close()
 
-	items, err := s.hydrate(ctx, []conversationRow{item})
+	items, err := s.hydrate(ctx, caller, []conversationRow{item})
 	if err != nil {
 		return nil, err
+	}
+	if item.convType == "group" {
+		events, err := s.groupEvents(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		items[0].Events = events
 	}
 	return &items[0], nil
 }
 
-// hydrate loads member summaries for a batch of conversation rows.
-func (s *Service) hydrate(ctx context.Context, rows []conversationRow) ([]Conversation, error) {
+// hydrate loads member summaries and the caller's role for a batch of
+// conversation rows.
+func (s *Service) hydrate(ctx context.Context, caller uuid.UUID, rows []conversationRow) ([]Conversation, error) {
 	items := make([]Conversation, 0, len(rows))
 	ids := make([]uuid.UUID, 0, len(rows))
 	for _, item := range rows {
@@ -307,12 +318,13 @@ func (s *Service) hydrate(ctx context.Context, rows []conversationRow) ([]Conver
 	}
 
 	memberRows, err := s.DB.Pool.Query(ctx, `
-		SELECT cm.conversation_id, cm.user_id, u.username, up.display_name, up.avatar_key
+		SELECT cm.conversation_id, cm.user_id, u.username, up.display_name, up.avatar_key,
+		       cm.role, CASE WHEN cm.user_id = $2 THEN cm.role ELSE '' END
 		FROM conversation_members cm
 		JOIN users u ON u.id = cm.user_id
 		LEFT JOIN user_profiles up ON up.user_id = cm.user_id
 		WHERE cm.conversation_id = ANY($1::uuid[]) AND cm.left_at IS NULL
-		ORDER BY cm.joined_at, cm.user_id`, ids)
+		ORDER BY cm.joined_at, cm.user_id`, ids, caller)
 	if err != nil {
 		return nil, fmt.Errorf("list conversation members: %w", err)
 	}
@@ -324,15 +336,19 @@ func (s *Service) hydrate(ctx context.Context, rows []conversationRow) ([]Conver
 	}
 	for memberRows.Next() {
 		var conversationID, userID uuid.UUID
-		var username, displayName string
+		var username, displayName, memberRole, callerRole string
 		var avatarKey *string
-		if err := memberRows.Scan(&conversationID, &userID, &username, &displayName, &avatarKey); err != nil {
+		if err := memberRows.Scan(&conversationID, &userID, &username, &displayName,
+			&avatarKey, &memberRole, &callerRole); err != nil {
 			return nil, fmt.Errorf("scan conversation member: %w", err)
 		}
 		if conv := byID[conversationID.String()]; conv != nil {
+			if callerRole != "" {
+				conv.Role = callerRole
+			}
 			conv.Members = append(conv.Members, Member{
 				UserID: userID.String(), Username: username,
-				DisplayName: displayName, AvatarURL: avatarKey,
+				DisplayName: displayName, AvatarURL: avatarKey, Role: memberRole,
 			})
 		}
 	}

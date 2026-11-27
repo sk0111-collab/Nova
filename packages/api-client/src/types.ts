@@ -339,15 +339,53 @@ export interface ConversationMember {
   username: string;
   display_name: string;
   avatar_url: string | null;
+  role?: GroupRole;
+}
+
+export type GroupRole = 'owner' | 'admin' | 'member';
+
+export type GroupEventType =
+  'created' | 'member_added' | 'member_removed' | 'member_left' | 'renamed' | 'role_changed';
+
+export interface GroupEvent {
+  id: string;
+  type: GroupEventType;
+  actor_user_id: string;
+  actor_username: string;
+  actor_display_name: string;
+  target_user_id?: string;
+  target_username?: string;
+  target_display_name?: string;
+  created_at: string;
 }
 
 export interface Conversation {
   id: string;
   type: 'direct' | 'group';
   name: string | null;
+  role?: GroupRole;
   members: ConversationMember[];
+  events?: GroupEvent[];
   last_message_at: string | null;
   unread_count: number;
+}
+
+export interface CreateGroupRequest {
+  type: 'group';
+  name: string;
+  member_ids: string[];
+}
+
+export interface AddGroupMembersRequest {
+  user_ids: string[];
+}
+
+export interface UpdateGroupNameRequest {
+  name: string;
+}
+
+export interface UpdateGroupRoleRequest {
+  role: GroupRole;
 }
 
 export interface MessageMeta {
