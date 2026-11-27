@@ -252,17 +252,21 @@ func (s *Service) Send(ctx context.Context, callerID, sessionID string, req Send
 				return ErrMessageInvalid
 			}
 			envelopeID := uuid.New()
-			if _, err := tx.Exec(ctx, `
+			tag, err := tx.Exec(ctx, `
 				INSERT INTO message_envelopes (
 					id, message_id, conversation_id, recipient_user_id,
 					recipient_device_id, envelope_type, ciphertext
 				) SELECT $1, $2, $3, cm.user_id, $4, $5, $6
 				  FROM conversation_members cm
-				  WHERE cm.conversation_id = $3 AND cm.user_id IN (
-				      SELECT user_id FROM devices WHERE id = $4
-				  )`, envelopeID, messageID, conversationID, recipient,
-				envelope.EnvelopeType, envelope.Ciphertext); err != nil {
+				  JOIN devices d ON d.user_id = cm.user_id
+				 WHERE cm.conversation_id = $3 AND cm.left_at IS NULL
+				   AND d.id = $4 AND d.status = 'active'`, envelopeID, messageID,
+				conversationID, recipient, envelope.EnvelopeType, envelope.Ciphertext)
+			if err != nil {
 				return fmt.Errorf("insert message envelope: %w", err)
+			}
+			if tag.RowsAffected() != 1 {
+				return ErrMessageInvalid
 			}
 			payload, err := json.Marshal(EnvelopeEvent{
 				EnvelopeID: envelopeID.String(), RecipientDeviceID: recipient.String(),
