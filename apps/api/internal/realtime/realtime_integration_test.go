@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,12 +33,31 @@ import (
 	"github.com/nova/nova/apps/api/internal/realtime"
 )
 
+type recordingPushHook struct {
+	mu    sync.Mutex
+	users []string
+}
+
+func (h *recordingPushHook) NotifyNewMessage(_ context.Context, userID string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.users = append(h.users, userID)
+	return nil
+}
+
+func (h *recordingPushHook) snapshot() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.users...)
+}
+
 type testEnv struct {
 	router           http.Handler
 	server           *realtime.Server
 	database         *db.DB
 	rdb              *redis.Client
 	messagingService *messaging.Service
+	pushes           *recordingPushHook
 	cfg              *config.Config
 	wsURL            string
 }
@@ -73,6 +93,8 @@ func newTestEnv(t *testing.T) *testEnv {
 	t.Cleanup(server.Stop)
 	messagingService := messaging.NewService(database, server)
 	messagingService.SetReceiptHook(server)
+	pushes := &recordingPushHook{}
+	messagingService.SetPushHook(pushes)
 	keyService := keys.NewService(database)
 	keyService.SetPreKeyHook(server)
 
@@ -88,7 +110,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	t.Cleanup(httpServer.Close)
 	return &testEnv{
 		router: router, server: server, database: database, rdb: rdb,
-		messagingService: messagingService, cfg: cfg,
+		messagingService: messagingService, pushes: pushes, cfg: cfg,
 		wsURL: "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/v1/realtime",
 	}
 }
@@ -822,5 +844,42 @@ func TestNotificationOutboxEmitsWSFrame(t *testing.T) {
 	}
 	if unpublished != 0 {
 		t.Fatalf("notification outbox row not marked published: %d", unpublished)
+	}
+}
+
+// TestNewMessagePushTargetsRecipientsOnly proves the content-free push hook is
+// invoked for message recipients and never for the sender (Section 8.8).
+func TestNewMessagePushTargetsRecipientsOnly(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := newTestEnv(t)
+
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	emailA := "push-a-" + suffix + "@example.test"
+	emailB := "push-b-" + suffix + "@example.test"
+	userA := rtSeedUser(t, env.database, emailA, "push_a_"+suffix)
+	userB := rtSeedUser(t, env.database, emailB, "push_b_"+suffix)
+	t.Cleanup(func() {
+		cleanupCtx := context.Background()
+		_, _ = env.database.Pool.Exec(cleanupCtx, `
+			DELETE FROM conversations WHERE created_by = ANY($1::uuid[])`, []uuid.UUID{userA, userB})
+		_, _ = env.database.Pool.Exec(cleanupCtx, `DELETE FROM users WHERE id = ANY($1::uuid[])`, []uuid.UUID{userA, userB})
+	})
+
+	tokenA := rtLogin(t, env.router, emailA)
+	tokenB := rtLogin(t, env.router, emailB)
+	deviceA := rtRegisterDevice(t, env.router, tokenA, 11)
+	deviceB := rtRegisterDevice(t, env.router, tokenB, 12)
+	conversation := rtCreateDirect(t, env.router, tokenA, userB.String())
+
+	messageID := rtSend(t, env, tokenA, deviceA, conversation.ID, deviceB, "push-ciphertext")
+	if messageID == "" {
+		t.Fatal("send returned no message id")
+	}
+
+	calls := env.pushes.snapshot()
+	if len(calls) != 1 || calls[0] != userB.String() {
+		t.Fatalf("push recipients = %#v, want only %s", calls, userB.String())
 	}
 }

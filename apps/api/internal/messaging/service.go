@@ -63,6 +63,7 @@ type Service struct {
 	DB        *db.DB
 	envelopes EnvelopeHook
 	receipts  ReceiptHook
+	pushes    PushHook
 }
 
 // NewService constructs a messaging service. An optional envelope hook may be
@@ -73,7 +74,7 @@ func NewService(database *db.DB, envelopes ...EnvelopeHook) *Service {
 	if len(envelopes) > 0 && envelopes[0] != nil {
 		hook = envelopes[0]
 	}
-	return &Service{DB: database, envelopes: hook, receipts: NoopReceiptHook{}}
+	return &Service{DB: database, envelopes: hook, receipts: NoopReceiptHook{}, pushes: NoopPushHook{}}
 }
 
 // SetReceiptHook installs the hook notified when a receipt changes.

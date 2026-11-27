@@ -220,6 +220,7 @@ func (s *Service) Send(ctx context.Context, callerID, sessionID string, req Send
 	// existing row below.
 	messageID := uuid.New()
 	var createdAt time.Time
+	var recipients []uuid.UUID
 	events := make([]EnvelopeEvent, 0, len(req.Envelopes))
 	err = s.DB.WithTx(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `
@@ -234,11 +235,11 @@ func (s *Service) Send(ctx context.Context, callerID, sessionID string, req Send
 			return fmt.Errorf("insert message: %w", err)
 		}
 
-		otherMembers, err := memberUsers(ctx, tx, conversationID, caller)
+		recipients, err = memberUsers(ctx, tx, conversationID, caller)
 		if err != nil {
 			return err
 		}
-		for _, userID := range otherMembers {
+		for _, userID := range recipients {
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO message_receipts (message_id, recipient_user_id)
 				VALUES ($1, $2) ON CONFLICT DO NOTHING`, messageID, userID); err != nil {
@@ -310,6 +311,11 @@ func (s *Service) Send(ctx context.Context, callerID, sessionID string, req Send
 	// Step 8: best-effort immediate delivery; the outbox is authoritative.
 	for _, event := range events {
 		_ = s.envelopes.EnvelopeCreated(ctx, event)
+	}
+	// Push only announces that something arrived. No message content, sender,
+	// or conversation id crosses this boundary (Section 8.8).
+	for _, recipient := range recipients {
+		_ = s.pushes.NotifyNewMessage(ctx, recipient.String())
 	}
 	return &SendResult{MessageID: messageID.String(), CreatedAt: createdAt}, nil
 }

@@ -90,6 +90,7 @@ func run() error {
 		return fmt.Errorf("create push adapter: %w", err)
 	}
 	pushService := notifications.NewService(database, pusher)
+	messagingService.SetPushHook(pushService)
 	mediaService := media.NewService(database, blob)
 	// Public social uploads use a dedicated service so P7 attachment callers
 	// keep their private-bucket-only constructor (Section 8.7).
