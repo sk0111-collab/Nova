@@ -307,6 +307,15 @@ func TestOutboxPublisherDeliversWhenImmediatePathDisabled(t *testing.T) {
 	if send.Code != http.StatusCreated {
 		t.Fatalf("send status = %d (%s)", send.Code, send.Body.String())
 	}
+	var sent struct {
+		MessageID string `json:"message_id"`
+	}
+	if err := json.Unmarshal(send.Body.Bytes(), &sent); err != nil {
+		t.Fatalf("decode send response: %v", err)
+	}
+	if sent.MessageID == "" {
+		t.Fatal("send response omitted message_id")
+	}
 
 	// A dedicated reader with a long-lived context keeps the socket alive;
 	// coder/websocket closes a connection when a Read context expires, so a
@@ -337,13 +346,18 @@ func TestOutboxPublisherDeliversWhenImmediatePathDisabled(t *testing.T) {
 	}
 
 	// The worker's 500 ms job republishes the stored event to Redis, which
-	// this node routes to B's local socket.
-	published, err := jobs.PublishOutbox(ctx, env.database, env.rdb)
+	// this node routes to B's local socket. Publish only this test's row so a
+	// backlog from other suites cannot consume the batch first.
+	outboxIDs := rtOutboxIDs(t, env.database, "envelope.created", "message_id", sent.MessageID)
+	if len(outboxIDs) == 0 {
+		t.Fatal("no unpublished envelope.created outbox row for this message")
+	}
+	published, err := jobs.PublishOutboxRows(ctx, env.database, env.rdb, outboxIDs)
 	if err != nil {
 		t.Fatalf("publish outbox: %v", err)
 	}
-	if published == 0 {
-		t.Fatal("outbox publisher published 0 rows")
+	if published != len(outboxIDs) {
+		t.Fatalf("published %d of %d targeted outbox rows", published, len(outboxIDs))
 	}
 
 	var envelope map[string]json.RawMessage
@@ -782,6 +796,31 @@ func rtCreateDirect(t *testing.T, router http.Handler, token, targetID string) s
 	return struct{ ID string }{ID: body.ID}
 }
 
+func rtOutboxIDs(t *testing.T, database *db.DB, topic, key, value string) []int64 {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := database.Pool.Query(ctx, `
+		SELECT id FROM outbox
+		WHERE topic = $1 AND published_at IS NULL AND payload::jsonb->>$2 = $3
+		ORDER BY id`, topic, key, value)
+	if err != nil {
+		t.Fatalf("query outbox rows: %v", err)
+	}
+	defer rows.Close()
+	ids := make([]int64, 0)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatalf("scan outbox id: %v", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate outbox ids: %v", err)
+	}
+	return ids
+}
+
 func rtSeedUser(t *testing.T, database *db.DB, email, username string) uuid.UUID {
 	t.Helper()
 	ctx := context.Background()
@@ -837,8 +876,16 @@ func TestNotificationOutboxEmitsWSFrame(t *testing.T) {
 		t.Fatalf("load notification id: %v", err)
 	}
 
-	if _, err := jobs.PublishOutbox(ctx, env.database, env.rdb); err != nil {
+	outboxIDs := rtOutboxIDs(t, env.database, notifications.OutboxTopicCreated, "notification_id", notificationID)
+	if len(outboxIDs) == 0 {
+		t.Fatal("no unpublished notification.created outbox row for this notification")
+	}
+	published, err := jobs.PublishOutboxRows(ctx, env.database, env.rdb, outboxIDs)
+	if err != nil {
 		t.Fatalf("publish outbox: %v", err)
+	}
+	if published != len(outboxIDs) {
+		t.Fatalf("published %d of %d targeted outbox rows", published, len(outboxIDs))
 	}
 
 	readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)

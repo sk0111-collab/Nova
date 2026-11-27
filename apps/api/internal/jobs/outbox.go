@@ -33,15 +33,30 @@ type outboxRow struct {
 // FOR UPDATE SKIP LOCKED so multiple worker replicas do not process the same
 // batch.
 func PublishOutbox(ctx context.Context, database *db.DB, rdb *redis.Client) (int, error) {
+	return publishOutbox(ctx, database, rdb, nil)
+}
+
+// PublishOutboxRows publishes only the supplied outbox row IDs. It lets a
+// caller prove that a specific stored event was drained without consuming
+// unrelated rows from the shared development outbox.
+func PublishOutboxRows(ctx context.Context, database *db.DB, rdb *redis.Client, ids []int64) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	return publishOutbox(ctx, database, rdb, ids)
+}
+
+func publishOutbox(ctx context.Context, database *db.DB, rdb *redis.Client, ids []int64) (int, error) {
 	var rows []outboxRow
 	err := database.WithTx(ctx, func(tx pgx.Tx) error {
 		claimed, err := tx.Query(ctx, `
 			SELECT id, topic, payload
 			FROM outbox
 			WHERE published_at IS NULL
+			  AND ($2::bigint[] IS NULL OR id = ANY($2::bigint[]))
 			ORDER BY id
 			LIMIT $1
-			FOR UPDATE SKIP LOCKED`, outboxBatchSize)
+			FOR UPDATE SKIP LOCKED`, outboxBatchSize, ids)
 		if err != nil {
 			return fmt.Errorf("query unpublished outbox rows: %w", err)
 		}
