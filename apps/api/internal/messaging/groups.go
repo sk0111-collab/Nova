@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/nova/nova/apps/api/internal/notifications"
 )
 
 // Group limits from NOVA_BUILD_SPEC.md Section 8.4 and decision D10.
@@ -447,9 +449,11 @@ func insertGroupEvent(ctx context.Context, tx pgx.Tx, conversationID, actor uuid
 }
 
 func insertGroupAddedNotification(ctx context.Context, tx pgx.Tx, conversationID, actor, target uuid.UUID) error {
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO notifications (user_id, type, actor_id, entity_type, entity_id)
-		VALUES ($1, 'group_added', $2, 'conversation', $3)`, target, actor, conversationID); err != nil {
+	targetID := target
+	if _, err := notifications.InsertCreated(ctx, tx, notifications.InsertParams{
+		UserID: targetID, Type: "group_added", ActorID: &actor,
+		EntityType: "conversation", EntityID: &conversationID,
+	}); err != nil {
 		return fmt.Errorf("insert group notification: %w", err)
 	}
 	return nil

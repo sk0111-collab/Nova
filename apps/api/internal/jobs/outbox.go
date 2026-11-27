@@ -12,6 +12,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/db"
 	"github.com/nova/nova/apps/api/internal/devices"
 	"github.com/nova/nova/apps/api/internal/messaging"
+	"github.com/nova/nova/apps/api/internal/notifications"
 	"github.com/nova/nova/apps/api/internal/realtime"
 )
 
@@ -97,6 +98,22 @@ func publishOutboxRow(ctx context.Context, database *db.DB, rdb *redis.Client, r
 			return errors.New("incomplete envelope.created payload")
 		}
 		return realtime.PublishEnvelopeMessage(ctx, rdb, event.EnvelopeID, event.RecipientDeviceID)
+
+	case notifications.OutboxTopicCreated:
+		var event notifications.CreatedEvent
+		if err := json.Unmarshal(row.Payload, &event); err != nil {
+			return fmt.Errorf("decode %s payload: %w", row.Topic, err)
+		}
+		if event.UserID == "" || event.NotificationID == "" {
+			return fmt.Errorf("incomplete %s payload", row.Topic)
+		}
+		frame, err := json.Marshal(map[string]any{
+			"type": "notification", "notification_id": event.NotificationID,
+		})
+		if err != nil {
+			return fmt.Errorf("encode notification frame: %w", err)
+		}
+		return realtime.PublishFrameToDevices(ctx, database, rdb, event.UserID, "", frame)
 
 	case "device_added", "device_revoked":
 		var event devices.Event

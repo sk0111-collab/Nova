@@ -1,6 +1,7 @@
 import { AppState, type AppStateStatus, type NativeEventSubscription } from 'react-native';
 import { create } from 'zustand';
 import { applyReceipt } from '@/db/messages';
+import { useNotificationCount } from '@/social/notificationStore';
 import { useSession } from '@/session/session';
 import { SqliteDedupeStore } from '@/ws/dedupe';
 import { RealtimeManager, type ConnectionState, type RealtimeHandlers } from '@/ws/manager';
@@ -41,6 +42,8 @@ export function startRealtime(deviceId: string): void {
       });
     },
     onStateChange: (state) => useRealtime.setState({ state }),
+    // The frame carries only an id; the badge ticks and the open inbox refetches.
+    onNotification: () => useNotificationCount.getState().received(),
     onDeviceAdded: () => emitChatEvent({ kind: 'devices-changed' }),
     onDeviceRevoked: () => emitChatEvent({ kind: 'devices-changed' }),
     onSessionRevoked: () => {

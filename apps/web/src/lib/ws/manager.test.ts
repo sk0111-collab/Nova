@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryDedupeStore } from './dedupe';
-import type { EnvelopeFrame } from './frames';
+import type { EnvelopeFrame, NotificationFrame } from './frames';
 import { RealtimeManager, type RealtimeHandlers, type WebSocketLike } from './manager';
 
 class MockWebSocket implements WebSocketLike {
@@ -65,6 +65,7 @@ interface SetupOptions {
   random?: () => number;
   ticketProvider?: (deviceId: string) => Promise<{ ticket: string; expires_in: number }>;
   onEnvelope?: (frame: EnvelopeFrame) => Promise<void> | void;
+  onNotification?: (frame: NotificationFrame) => void;
   onSessionRevoked?: () => void;
 }
 
@@ -81,8 +82,10 @@ function setup(options: SetupOptions = {}) {
   const onStateChange = vi.fn(() => undefined);
   const onError = vi.fn(() => undefined);
   const onSessionRevoked = vi.fn();
+  const onNotification = vi.fn(options.onNotification ?? (() => undefined));
   const handlers: RealtimeHandlers = {
     onEnvelope,
+    onNotification,
     onStateChange,
     onError,
     onSessionRevoked: () => {
@@ -103,7 +106,16 @@ function setup(options: SetupOptions = {}) {
     apiBaseUrl: 'http://localhost:8080',
     random: options.random ?? (() => 0.5),
   });
-  return { manager, sockets, ticketProvider, onEnvelope, onStateChange, onError, onSessionRevoked };
+  return {
+    manager,
+    sockets,
+    ticketProvider,
+    onEnvelope,
+    onNotification,
+    onStateChange,
+    onError,
+    onSessionRevoked,
+  };
 }
 
 /** Flushes the ticket promise and any timers scheduled up to `ms`. */
@@ -133,6 +145,21 @@ describe('RealtimeManager', () => {
     sockets[0]!.open();
     expect(manager.getState()).toBe('connected');
     expect(onStateChange).toHaveBeenCalledWith('connected');
+  });
+
+  it('routes a notification frame with its id only', async () => {
+    const { manager, sockets, onNotification } = setup();
+    manager.start();
+    await tick();
+    sockets[0]!.open();
+    sockets[0]!.receive({ type: 'notification', notification_id: 'nt-1' });
+
+    await tick();
+    expect(onNotification).toHaveBeenCalledTimes(1);
+    expect(onNotification).toHaveBeenCalledWith({
+      type: 'notification',
+      notification_id: 'nt-1',
+    });
   });
 
   it('acks only after the envelope has been persisted locally', async () => {

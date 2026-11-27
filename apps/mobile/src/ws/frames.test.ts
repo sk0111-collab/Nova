@@ -19,6 +19,13 @@ describe('parseFrame', () => {
     ).toMatchObject({ type: 'envelope', envelope_id: 'env-1' });
   });
 
+  it('parses a notification frame', () => {
+    expect(parseFrame(JSON.stringify({ type: 'notification', notification_id: 'nt-1' }))).toEqual({
+      type: 'notification',
+      notification_id: 'nt-1',
+    });
+  });
+
   it.each(['not json', '{}', '{"type":"unknown"}', '[]'])('ignores %p', (data) => {
     expect(parseFrame(data)).toBeNull();
   });

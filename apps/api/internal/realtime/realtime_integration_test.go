@@ -28,6 +28,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/jobs"
 	"github.com/nova/nova/apps/api/internal/keys"
 	"github.com/nova/nova/apps/api/internal/messaging"
+	"github.com/nova/nova/apps/api/internal/notifications"
 	"github.com/nova/nova/apps/api/internal/realtime"
 )
 
@@ -758,4 +759,68 @@ func rtSeedUser(t *testing.T, database *db.DB, email, username string) uuid.UUID
 		t.Fatalf("insert credentials: %v", err)
 	}
 	return id
+}
+
+// TestNotificationOutboxEmitsWSFrame proves a stored notification triggers a
+// bare Section 10.2 notification frame through the guaranteed outbox path.
+func TestNotificationOutboxEmitsWSFrame(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	email := "nt-" + suffix + "@example.test"
+	user := rtSeedUser(t, env.database, email, "nt_"+suffix)
+	t.Cleanup(func() {
+		_, _ = env.database.Pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, user)
+	})
+
+	token := rtLogin(t, env.router, email)
+	device := rtRegisterDevice(t, env.router, token, 9)
+	conn := rtDial(t, env, token, device)
+	defer conn.CloseNow()
+	rtExpectHello(t, ctx, conn, device)
+
+	// A second registration creates another notification while the socket is live.
+	rtRegisterDevice(t, env.router, token, 10)
+	var notificationID string
+	if err := env.database.Pool.QueryRow(ctx, `
+		SELECT id FROM notifications WHERE user_id = $1 AND type = 'new_device'
+		ORDER BY created_at DESC, id DESC LIMIT 1`, user).Scan(&notificationID); err != nil {
+		t.Fatalf("load notification id: %v", err)
+	}
+
+	if _, err := jobs.PublishOutbox(ctx, env.database, env.rdb); err != nil {
+		t.Fatalf("publish outbox: %v", err)
+	}
+
+	readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	for {
+		var frame map[string]json.RawMessage
+		if err := wsjson.Read(readCtx, conn, &frame); err != nil {
+			t.Fatalf("read notification frame: %v", err)
+		}
+		if rtFrameType(frame) != "notification" ||
+			rtString(t, frame, "notification_id") != notificationID {
+			continue
+		}
+		if len(frame) != 2 {
+			t.Fatalf("notification frame carries extra fields: %#v", frame)
+		}
+		break
+	}
+
+	var unpublished int
+	if err := env.database.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM outbox WHERE topic = $1 AND published_at IS NULL
+		  AND payload::jsonb->>'notification_id' = $2`,
+		notifications.OutboxTopicCreated, notificationID).Scan(&unpublished); err != nil {
+		t.Fatalf("count unpublished notification rows: %v", err)
+	}
+	if unpublished != 0 {
+		t.Fatalf("notification outbox row not marked published: %d", unpublished)
+	}
 }

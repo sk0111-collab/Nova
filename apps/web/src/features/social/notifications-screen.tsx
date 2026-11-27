@@ -35,6 +35,7 @@ function timeLabel(value: string): string {
 export function NotificationsScreen() {
   const setNavUnread = useNotificationCount((state) => state.setUnreadCount);
   const clearNavUnread = useNotificationCount((state) => state.clearUnread);
+  const revision = useNotificationCount((state) => state.revision);
   const [items, setItems] = useState<NotificationWire[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -71,6 +72,14 @@ export function NotificationsScreen() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A live notification frame only carries an id, so refetch the inbox rather
+  // than guessing the new row's type or contents.
+  useEffect(() => {
+    if (revision > 0) {
+      void load();
+    }
+  }, [load, revision]);
 
   async function markAllRead(): Promise<void> {
     setBusy(true);

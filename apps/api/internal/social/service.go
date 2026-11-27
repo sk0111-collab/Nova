@@ -20,6 +20,7 @@ import (
 
 	"github.com/nova/nova/apps/api/internal/db"
 	"github.com/nova/nova/apps/api/internal/httpx"
+	"github.com/nova/nova/apps/api/internal/notifications"
 )
 
 // Sentinel errors are mapped to public HTTP responses by the handlers.
@@ -353,9 +354,11 @@ func (s *Service) SetLike(ctx context.Context, callerID, id string, liked bool) 
 				return fmt.Errorf("increment like count: %w", err)
 			}
 			if caller != authorID {
-				if _, err := tx.Exec(ctx, `
-					INSERT INTO notifications (user_id, type, actor_id, entity_type, entity_id)
-					VALUES ($1, 'like', $2, 'post', $3)`, authorID, caller, postID); err != nil {
+				actor := caller
+				if _, err := notifications.InsertCreated(ctx, tx, notifications.InsertParams{
+					UserID: authorID, Type: "like", ActorID: &actor,
+					EntityType: "post", EntityID: &postID,
+				}); err != nil {
 					return fmt.Errorf("insert like notification: %w", err)
 				}
 				notify = true
@@ -495,9 +498,11 @@ func (s *Service) CreateComment(ctx context.Context, callerID, postID, body stri
 			return fmt.Errorf("increment comment count: %w", err)
 		}
 		if caller != authorID {
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO notifications (user_id, type, actor_id, entity_type, entity_id)
-				VALUES ($1, 'comment', $2, 'comment', $3)`, authorID, caller, commentID); err != nil {
+			actor := caller
+			if _, err := notifications.InsertCreated(ctx, tx, notifications.InsertParams{
+				UserID: authorID, Type: "comment", ActorID: &actor,
+				EntityType: "comment", EntityID: &commentID,
+			}); err != nil {
 				return fmt.Errorf("insert comment notification: %w", err)
 			}
 			notify = true

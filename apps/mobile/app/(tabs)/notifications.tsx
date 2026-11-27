@@ -51,6 +51,7 @@ export default function NotificationsScreen(): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const setUnreadCount = useNotificationCount((state) => state.setUnreadCount);
+  const revision = useNotificationCount((state) => state.revision);
 
   const load = useCallback(
     async (nextCursor?: string): Promise<void> => {
@@ -77,6 +78,13 @@ export default function NotificationsScreen(): React.JSX.Element {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A live notification frame only carries an id; refetch for the real row.
+  useEffect(() => {
+    if (revision > 0) {
+      void load();
+    }
+  }, [load, revision]);
 
   const markRead = async (upToId?: string): Promise<void> => {
     setBusy(true);

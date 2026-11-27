@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/nova/nova/apps/api/internal/db"
+	"github.com/nova/nova/apps/api/internal/notifications"
 )
 
 // Section 8.3 and Section 9.4 limits.
@@ -144,9 +145,9 @@ func (s *Service) Register(ctx context.Context, userID, sessionID string, req Re
 			}
 		}
 
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO notifications (user_id, type, entity_type, entity_id)
-			VALUES ($1, 'new_device', 'device', $2)`, userUUID, deviceID); err != nil {
+		if _, err := notifications.InsertCreated(ctx, tx, notifications.InsertParams{
+			UserID: userUUID, Type: "new_device", EntityType: "device", EntityID: &deviceID,
+		}); err != nil {
 			return fmt.Errorf("insert new-device notification: %w", err)
 		}
 

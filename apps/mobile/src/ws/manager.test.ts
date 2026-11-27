@@ -1,5 +1,5 @@
 import { MemoryDedupeStore } from './dedupe';
-import type { EnvelopeFrame } from './frames';
+import type { EnvelopeFrame, NotificationFrame } from './frames';
 import { RealtimeManager, type RealtimeHandlers, type WebSocketLike } from './manager';
 
 class MockWebSocket implements WebSocketLike {
@@ -52,7 +52,10 @@ function envelopeFrame(overrides: Partial<EnvelopeFrame> = {}): EnvelopeFrame {
   };
 }
 
-function setup(onEnvelope: (frame: EnvelopeFrame) => Promise<void> | void = async () => undefined) {
+function setup(
+  onEnvelope: (frame: EnvelopeFrame) => Promise<void> | void = async () => undefined,
+  onNotification: (frame: NotificationFrame) => void = () => undefined,
+) {
   const sockets: MockWebSocket[] = [];
   let ticketIndex = 0;
   const ticketProvider = jest.fn(async () => {
@@ -60,11 +63,13 @@ function setup(onEnvelope: (frame: EnvelopeFrame) => Promise<void> | void = asyn
     return { ticket: `ticket-${ticketIndex}`, expires_in: 30 };
   });
   const persist = jest.fn(onEnvelope);
+  const notification = jest.fn(onNotification);
   const onStateChange = jest.fn();
   const onError = jest.fn();
   const onSessionRevoked = jest.fn();
   const handlers: RealtimeHandlers = {
     onEnvelope: persist,
+    onNotification: notification,
     onStateChange,
     onError,
     onSessionRevoked,
@@ -82,7 +87,16 @@ function setup(onEnvelope: (frame: EnvelopeFrame) => Promise<void> | void = asyn
     apiBaseUrl: 'http://localhost:8080',
     random: () => 0.5,
   });
-  return { manager, sockets, ticketProvider, persist, onStateChange, onError, onSessionRevoked };
+  return {
+    manager,
+    sockets,
+    ticketProvider,
+    persist,
+    notification,
+    onStateChange,
+    onError,
+    onSessionRevoked,
+  };
 }
 
 async function tick(ms = 0): Promise<void> {
@@ -96,6 +110,18 @@ describe('RealtimeManager', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('routes a notification frame with its id only', async () => {
+    const { manager, sockets, notification } = setup();
+    manager.start();
+    await tick();
+    sockets[0]?.open();
+    sockets[0]?.receive({ type: 'notification', notification_id: 'nt-1' });
+
+    await tick();
+    expect(notification).toHaveBeenCalledTimes(1);
+    expect(notification).toHaveBeenCalledWith({ type: 'notification', notification_id: 'nt-1' });
   });
 
   it('fetches a fresh ticket and opens the realtime URL', async () => {
