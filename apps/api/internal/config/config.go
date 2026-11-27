@@ -42,6 +42,27 @@ const (
 	placeholderS3SecretKey    = "minioadmin"
 )
 
+// Push provider names accepted by NOVA_PUSH_PROVIDER.
+const (
+	PushProviderLog     = "log"
+	PushProviderFCM     = "fcm"
+	PushProviderAPNS    = "apns"
+	PushProviderWebPush = "webpush"
+)
+
+// Push holds outbound push-provider settings. Providers stay disabled unless
+// their complete credential set is present; the default is the log-only stub.
+type Push struct {
+	Provider        string
+	FCMEndpoint     string
+	FCMToken        string
+	APNSEndpoint    string
+	APNSToken       string
+	APNSTopic       string
+	WebPushEndpoint string
+	WebPushToken    string
+}
+
 // S3 holds object-storage settings.
 type S3 struct {
 	Endpoint      string
@@ -69,6 +90,7 @@ type Config struct {
 	WebAuthnRPID   string
 	WebAuthnRPName string
 	CryptoEngine   string
+	Push           Push
 
 	// TrustedProxies are the CIDRs allowed to set client-IP forwarding headers.
 	TrustedProxies []netip.Prefix
@@ -102,6 +124,16 @@ func Parse(getenv func(string) string) (*Config, error) {
 		WebAuthnRPID:   strings.TrimSpace(getenv("NOVA_WEBAUTHN_RP_ID")),
 		WebAuthnRPName: strings.TrimSpace(getenv("NOVA_WEBAUTHN_RP_NAME")),
 		CryptoEngine:   strings.TrimSpace(getenv("NOVA_CRYPTO_ENGINE")),
+		Push: Push{
+			Provider:        strings.TrimSpace(getenv("NOVA_PUSH_PROVIDER")),
+			FCMEndpoint:     strings.TrimSpace(getenv("NOVA_PUSH_FCM_ENDPOINT")),
+			FCMToken:        strings.TrimSpace(getenv("NOVA_PUSH_FCM_TOKEN")),
+			APNSEndpoint:    strings.TrimSpace(getenv("NOVA_PUSH_APNS_ENDPOINT")),
+			APNSToken:       strings.TrimSpace(getenv("NOVA_PUSH_APNS_TOKEN")),
+			APNSTopic:       strings.TrimSpace(getenv("NOVA_PUSH_APNS_TOPIC")),
+			WebPushEndpoint: strings.TrimSpace(getenv("NOVA_PUSH_WEBPUSH_ENDPOINT")),
+			WebPushToken:    strings.TrimSpace(getenv("NOVA_PUSH_WEBPUSH_TOKEN")),
+		},
 	}
 
 	var errs []error
@@ -174,6 +206,28 @@ func Parse(getenv func(string) string) (*Config, error) {
 		errs = append(errs, fmt.Errorf("NOVA_CRYPTO_ENGINE must be %q or %q", CryptoEngineDevStaticECDH, CryptoEngineSignal))
 	}
 
+	if cfg.Push.Provider == "" {
+		cfg.Push.Provider = PushProviderLog
+	}
+	switch cfg.Push.Provider {
+	case PushProviderLog:
+	case PushProviderFCM:
+		if cfg.Push.FCMEndpoint == "" || cfg.Push.FCMToken == "" {
+			errs = append(errs, errors.New("NOVA_PUSH_FCM_ENDPOINT and NOVA_PUSH_FCM_TOKEN are required for NOVA_PUSH_PROVIDER=fcm"))
+		}
+	case PushProviderAPNS:
+		if cfg.Push.APNSEndpoint == "" || cfg.Push.APNSToken == "" || cfg.Push.APNSTopic == "" {
+			errs = append(errs, errors.New("NOVA_PUSH_APNS_ENDPOINT, NOVA_PUSH_APNS_TOKEN and NOVA_PUSH_APNS_TOPIC are required for NOVA_PUSH_PROVIDER=apns"))
+		}
+	case PushProviderWebPush:
+		if cfg.Push.WebPushEndpoint == "" || cfg.Push.WebPushToken == "" {
+			errs = append(errs, errors.New("NOVA_PUSH_WEBPUSH_ENDPOINT and NOVA_PUSH_WEBPUSH_TOKEN are required for NOVA_PUSH_PROVIDER=webpush"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("NOVA_PUSH_PROVIDER must be one of %q, %q, %q, %q",
+			PushProviderLog, PushProviderFCM, PushProviderAPNS, PushProviderWebPush))
+	}
+
 	for _, u := range []struct {
 		name  string
 		value string
@@ -184,6 +238,9 @@ func Parse(getenv func(string) string) (*Config, error) {
 		{"NOVA_DB_URL", cfg.DBURL},
 		{"NOVA_REDIS_URL", cfg.RedisURL},
 		{"NOVA_S3_ENDPOINT", cfg.S3.Endpoint},
+		{"NOVA_PUSH_FCM_ENDPOINT", cfg.Push.FCMEndpoint},
+		{"NOVA_PUSH_APNS_ENDPOINT", cfg.Push.APNSEndpoint},
+		{"NOVA_PUSH_WEBPUSH_ENDPOINT", cfg.Push.WebPushEndpoint},
 	} {
 		if u.value == "" {
 			continue
@@ -191,6 +248,22 @@ func Parse(getenv func(string) string) (*Config, error) {
 		parsed, err := url.Parse(u.value)
 		if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 			errs = append(errs, fmt.Errorf("%s must be an absolute URL", u.name))
+		}
+	}
+
+	if cfg.IsProduction() && cfg.Push.Provider != PushProviderLog {
+		for _, u := range []struct{ name, value string }{
+			{"NOVA_PUSH_FCM_ENDPOINT", cfg.Push.FCMEndpoint},
+			{"NOVA_PUSH_APNS_ENDPOINT", cfg.Push.APNSEndpoint},
+			{"NOVA_PUSH_WEBPUSH_ENDPOINT", cfg.Push.WebPushEndpoint},
+		} {
+			if u.value == "" {
+				continue
+			}
+			parsed, err := url.Parse(u.value)
+			if err == nil && parsed.Scheme != "https" {
+				errs = append(errs, fmt.Errorf("%s must use https in production", u.name))
+			}
 		}
 	}
 

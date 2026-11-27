@@ -179,3 +179,80 @@ func TestParseRejectsInvalidTrustedProxy(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestParsePushDefaultsToLogProvider(t *testing.T) {
+	cfg, err := parseEnv(validEnv())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Push.Provider != PushProviderLog {
+		t.Fatalf("push provider = %q, want %q", cfg.Push.Provider, PushProviderLog)
+	}
+}
+
+func TestParseRejectsIncompletePushCredentials(t *testing.T) {
+	cases := map[string]map[string]string{
+		"fcm missing token": {
+			"NOVA_PUSH_PROVIDER":     "fcm",
+			"NOVA_PUSH_FCM_ENDPOINT": "https://fcm.test/send",
+		},
+		"apns missing topic": {
+			"NOVA_PUSH_PROVIDER":      "apns",
+			"NOVA_PUSH_APNS_ENDPOINT": "https://apns.test",
+			"NOVA_PUSH_APNS_TOKEN":    "secret",
+		},
+		"webpush missing token": {
+			"NOVA_PUSH_PROVIDER":         "webpush",
+			"NOVA_PUSH_WEBPUSH_ENDPOINT": "https://push.test/send",
+		},
+		"webpush missing endpoint": {
+			"NOVA_PUSH_PROVIDER":      "webpush",
+			"NOVA_PUSH_WEBPUSH_TOKEN": "secret",
+		},
+		"unknown provider": {
+			"NOVA_PUSH_PROVIDER": "sms",
+		},
+	}
+	for name, overrides := range cases {
+		t.Run(name, func(t *testing.T) {
+			env := validEnv()
+			for key, value := range overrides {
+				env[key] = value
+			}
+			_, err := parseEnv(env)
+			if err == nil || !strings.Contains(err.Error(), "NOVA_PUSH_PROVIDER") {
+				t.Fatalf("error = %v", err)
+			}
+		})
+	}
+}
+
+func TestParseAllowsConfiguredPushProviders(t *testing.T) {
+	cases := []map[string]string{
+		{
+			"NOVA_PUSH_PROVIDER":     "fcm",
+			"NOVA_PUSH_FCM_ENDPOINT": "https://fcm.test/send",
+			"NOVA_PUSH_FCM_TOKEN":    "secret",
+		},
+		{
+			"NOVA_PUSH_PROVIDER":      "apns",
+			"NOVA_PUSH_APNS_ENDPOINT": "https://apns.test",
+			"NOVA_PUSH_APNS_TOKEN":    "secret",
+			"NOVA_PUSH_APNS_TOPIC":    "com.example.nova",
+		},
+		{
+			"NOVA_PUSH_PROVIDER":         "webpush",
+			"NOVA_PUSH_WEBPUSH_ENDPOINT": "https://push.test/send",
+			"NOVA_PUSH_WEBPUSH_TOKEN":    "secret",
+		},
+	}
+	for _, overrides := range cases {
+		env := validEnv()
+		for key, value := range overrides {
+			env[key] = value
+		}
+		if _, err := parseEnv(env); err != nil {
+			t.Fatalf("provider %s: unexpected error: %v", overrides["NOVA_PUSH_PROVIDER"], err)
+		}
+	}
+}

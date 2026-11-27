@@ -84,8 +84,12 @@ func run() error {
 	// Receipt changes are fanned out to the message sender's devices so their
 	// clients can advance sent/delivered/read ticks (Section 10.2).
 	messagingService.SetReceiptHook(realtimeServer)
-	// Dev push provider is log-only; real FCM/APNs adapters arrive in P13.
-	pushService := notifications.NewService(database, platform.LogPusher{Logger: logger})
+	// Only the configured provider is enabled; credentials gate real adapters.
+	pusher, err := platform.NewPusher(cfg.Push, logger)
+	if err != nil {
+		return fmt.Errorf("create push adapter: %w", err)
+	}
+	pushService := notifications.NewService(database, pusher)
 	mediaService := media.NewService(database, blob)
 	// Public social uploads use a dedicated service so P7 attachment callers
 	// keep their private-bucket-only constructor (Section 8.7).

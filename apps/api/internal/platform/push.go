@@ -19,9 +19,9 @@ type Pusher interface {
 	Send(ctx context.Context, tokens []string, message PushMessage) error
 }
 
-// LogPusher is the development stub. It records that a push would be sent and
-// never calls a real FCM/APNs provider (configured in P13). Tokens are treated
-// as credentials and are never written to logs.
+// LogPusher is the default development stub. It records that a push would be
+// sent and never calls a real provider. Tokens are treated as credentials and
+// are never written to logs.
 type LogPusher struct {
 	Logger *slog.Logger
 }
