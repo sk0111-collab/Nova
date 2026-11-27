@@ -183,10 +183,10 @@ A task is checked only after its verification command passes, lint passes, tests
 - [x] P8-T2 — Follow / unfollow / requests / accept / reject; block/unblock
 - [x] P8-T3 — Public media upload + magic-byte verification
 - [x] P8-T4 — Posts CRUD, hashtags, likes, comments, counters, notifications
-- [ ] P8-T5 — Home feed + explore feed (cursor pagination, block filtering)
-- [ ] P8-T6 — Stories (create, feed, view, expiry job)
-- [ ] P8-T7 — Search users/posts/hashtags (`pg_trgm`)
-- [ ] P8-T8 — Web UI: feed, explore, create, profile, notifications
+- [x] P8-T5 — Home feed + explore feed (cursor pagination, block filtering)
+- [x] P8-T6 — Stories (create, feed, view, expiry job)
+- [x] P8-T7 — Search users/posts/hashtags (`pg_trgm`)
+- [x] P8-T8 — Web UI: feed, explore, create, profile, notifications
 - [ ] P8-T9 — Mobile UI for the same
 
 > Verification note (P8-T1): public/private profile reads, the minimal private shape
@@ -261,6 +261,60 @@ A task is checked only after its verification command passes, lint passes, tests
 > ok, including `internal/social` with CRUD, hashtag, BOLA, visibility, media
 > validation, counter, notification, and A V S tests). The worker was restarted
 > afterward via WMI and a fresh `worker started` log line was observed.
+
+> Verification note (P8-T5): home and explore feeds use keyset pagination with
+> caller-aware visibility and block filtering. Migration 0006 adds
+> `posts_feed_idx`, `stories_feed_idx`, `notifications_unread_idx`, and the user
+> trigram indexes; `EXPLAIN` on the home-feed query uses `posts_feed_idx`
+> (`explain-feed.txt`). `make test-integration` passes with the detached worker
+> paused (`INTEGRATION_EXIT=0`, 2026-11-26T11:05:25+05:45; every package ok,
+> including `internal/social` and `internal/db`), and targeted
+> `TestHomeAndExploreFeeds` passes. Final gates pass with every step exit 0
+> (`final-gates.done`, 2026-11-26T15:59:43+05:45; web 46, mobile 81, crypto 11).
+
+> Verification note (P8-T6): story create/feed/view endpoints, expiry filtering,
+> and the worker expiry sweep are implemented with owner-only views and BOLA
+> checks. `make test-integration` passes with the detached worker paused
+> (`INTEGRATION_EXIT=0`; `internal/social` includes
+> `TestStoriesFeedViewsExpiryAndBOLA` for expiry, views, and cross-account
+> access). Migration 0006 is applied with `make migrate-up`; the worker was
+> restarted afterward via WMI and a fresh `worker started` log line was
+> observed. Final gates and OpenAPI validation pass.
+
+> Verification note (P8-T7): user/post/hashtag search (trigram indexes; bare or
+> `#`-prefixed tags) and the notification inbox returning
+> `{items,next_cursor,meta.unread_count}` are implemented and wired into the
+> router, API/worker mains, OpenAPI, and API client. `make test-integration`
+> passes with the detached worker paused (`INTEGRATION_EXIT=0`;
+> `TestSearchUsersPostsHashtags` and `TestNotificationInbox` pass). The manual
+> API sweep passes all checks (`manual-p8-api.done`,
+> 2026-11-26T13:02:42+05:45), including the minimal private-profile shape,
+> cross-account BOLA for posts, story views, and storage keys, and blocked users
+> hidden from search. Final gates pass every step with exit 0.
+
+> Verification note (P8-T8): web feed, explore, create, profile, and
+> notifications routes/screens are implemented with direct-load support behind
+> the social shell. The social Playwright suite runs against the detached
+> `next dev` server with `E2E_NO_WEBSERVER=1` and reports `3 passed`
+> (`web-e2e.done`, 2026-11-26T15:18:17+05:45; `WEB_E2E_EXIT=0`): create/like/
+> comment/delete, explore search with profile follow/block, and generic
+> notifications with unread count and mark-read. Dev-only timeouts were widened
+> and transient connection failures retried because this host has 3.88 GB RAM
+> and cold Next compiles exceed the default Playwright deadlines. Final gates
+> pass every step with exit 0.
+
+> Verification note (P8-T9): mobile Home/Create/Explore/Profile/Alerts screens,
+> story viewer/views, and user profile routes are implemented with shared
+> social helpers and `apps/mobile/MANUAL_P8.md`. Root `pnpm lint`,
+> `pnpm typecheck`, and `pnpm test` pass (web 46, mobile 81 including the new
+> normalize tests, crypto 11); final gates pass every step with exit 0.
+> Android on-device verification is not yet claimed. The native
+> `assembleDebug` build repeatedly stalls during Kotlin/Java compilation on
+> this 3.88 GB host (Gradle also reports JVM metaspace exhaustion), and the
+> AVD does not finish booting under the same memory pressure. The checklist
+> is in `apps/mobile/MANUAL_P8.md` and the automation in
+> `F:\nova-gradle\manual-p8-ui.ps1`; no Android UI result is recorded until a
+> device run actually succeeds.
 
 **DoD P8:** full social loop works across web and mobile; every endpoint has BOLA tests per Section 9.3.
 
