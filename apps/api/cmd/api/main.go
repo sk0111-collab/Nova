@@ -14,6 +14,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/nova/nova/apps/api/internal/admin"
 	"github.com/nova/nova/apps/api/internal/auth"
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/db"
@@ -65,6 +66,7 @@ func run() error {
 	defer func() { _ = rdb.Close() }()
 
 	identity := auth.NewService(database, rdb, cfg, logger)
+	adminService := admin.NewService(database, rdb, cfg)
 	blob, err := platform.NewS3Blob(cfg.S3)
 	if err != nil {
 		return fmt.Errorf("create S3 blob adapter: %w", err)
@@ -120,7 +122,8 @@ func run() error {
 		feed,
 		stories,
 		searchRoutes,
-		inbox)
+		inbox,
+		admin.NewHandler(adminService))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,

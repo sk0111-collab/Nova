@@ -92,8 +92,8 @@ func routeMatches(pattern, actual string) bool {
 // handlers[10] at /v1/follow-requests, handlers[11] at /v1/blocks,
 // handlers[12] at /v1/media, handlers[13] at /v1/posts, handlers[14] at
 // /v1/comments, handlers[15] at /v1/feed, handlers[16] at /v1/stories,
-// handlers[17] at /v1/search, and handlers[18] at /v1/notifications.
-// Tests omit them as needed.
+// handlers[17] at /v1/search, handlers[18] at /v1/notifications, and
+// handlers[19] at /v1/admin. Tests omit them as needed.
 func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, handlers ...http.Handler) http.Handler {
 	router := chi.NewRouter()
 
@@ -280,6 +280,13 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 		router.Route("/v1/notifications", func(r chi.Router) {
 			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
 			r.Mount("/", handlers[18])
+		})
+	}
+	if len(handlers) > 19 && handlers[19] != nil {
+		// Admin routes use NOVA_ADMIN_JWT_SECRET and never share the user
+		// per-user limiter keys or refresh cookies (Section 8.11).
+		router.Route("/v1/admin", func(r chi.Router) {
+			r.Mount("/", handlers[19])
 		})
 	}
 

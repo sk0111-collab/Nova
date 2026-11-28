@@ -72,7 +72,7 @@ seed: ## Seed development data (P8)
 	@echo "seed: not implemented yet"
 
 seed-admin: ## Seed a development admin account (P11-T1)
-	@echo "seed-admin: not implemented yet (P11-T1)"
+	cd apps/api && go run ./cmd/seed-admin
 
 dev-api: ## Run the API server
 	cd apps/api && go run ./cmd/api

@@ -2656,12 +2656,129 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
+  /v1/admin/auth/login:
+    post:
+      summary: Administrator password login
+      description: |
+        Enrolled admins receive only an mfa_ticket. Newly seeded admins receive
+        one-time TOTP enrollment material and a setup_ticket; no access token
+        is issued until TOTP is confirmed.
+      operationId: adminLogin
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        "200":
+          description: MFA challenge or first-login TOTP setup
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [mfa_ticket]
+                    additionalProperties: false
+                    properties:
+                      mfa_ticket:
+                        type: string
+                  - type: object
+                    required: [setup_required, setup_ticket, otpauth_uri, secret, expires_in]
+                    additionalProperties: false
+                    properties:
+                      setup_required:
+                        type: boolean
+                        enum: [true]
+                      setup_ticket:
+                        type: string
+                      otpauth_uri:
+                        type: string
+                      secret:
+                        type: string
+                      expires_in:
+                        type: integer
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/admin/auth/totp/confirm:
+    post:
+      summary: Complete first-login TOTP enrollment
+      operationId: adminConfirmTOTP
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [setup_ticket, code]
+              additionalProperties: false
+              properties:
+                setup_ticket:
+                  type: string
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 6
+      responses:
+        "200":
+          $ref: "#/components/responses/AdminToken"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/admin/auth/mfa/verify:
+    post:
+      summary: Verify admin TOTP and receive a 10-minute token
+      operationId: adminVerifyMFA
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mfa_ticket, code]
+              additionalProperties: false
+              properties:
+                mfa_ticket:
+                  type: string
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 6
+      responses:
+        "200":
+          $ref: "#/components/responses/AdminToken"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    adminBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token issued by /v1/admin/auth; audience nova-admin; 10-minute TTL; no refresh.
 
   parameters:
     NovaClient:
@@ -2703,6 +2820,23 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    AdminToken:
+      description: Ten-minute admin bearer token. No refresh token is issued.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [access_token, expires_in, role]
+            additionalProperties: false
+            properties:
+              access_token:
+                type: string
+              expires_in:
+                type: integer
+                enum: [600]
+              role:
+                type: string
+                enum: [support, moderator, trust_safety, security, operations, admin, super_admin]
     RateLimited:
       description: Rate limit exceeded (Section 9.4)
       headers:

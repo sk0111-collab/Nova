@@ -12,6 +12,17 @@ import (
 // ErrInvalidCiphertext is returned when an encrypted secret cannot be opened.
 var ErrInvalidCiphertext = errors.New("invalid encrypted secret")
 
+// EncryptSecret seals a secret with NOVA_DATA_KEY. Admin TOTP enrollment uses
+// the same envelope format as user MFA without duplicating the crypto path.
+func EncryptSecret(key, plaintext []byte) ([]byte, error) {
+	return encryptWithDataKey(key, plaintext)
+}
+
+// DecryptSecret reverses EncryptSecret.
+func DecryptSecret(key, blob []byte) ([]byte, error) {
+	return decryptWithDataKey(key, blob)
+}
+
 // encryptWithDataKey seals a secret with AES-256-GCM using NOVA_DATA_KEY. The
 // returned blob is nonce || ciphertext (including the GCM tag).
 func encryptWithDataKey(key, plaintext []byte) ([]byte, error) {

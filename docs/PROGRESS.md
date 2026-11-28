@@ -392,13 +392,30 @@ A task is checked only after its verification command passes, lint passes, tests
 
 ## P11 — Admin & moderation
 
-- [ ] P11-T1 — Admin auth (separate secret, TOTP mandatory, 10-min tokens), seed script `make seed-admin`
+- [x] P11-T1 — Admin auth (separate secret, TOTP mandatory, 10-min tokens), seed script `make seed-admin`
 - [ ] P11-T2 — Role checks + audit logging on all admin endpoints
 - [ ] P11-T3 — User-side `POST /reports`
 - [ ] P11-T4 — Admin: users, reports queue/resolve, suspend/reinstate/revoke, content removal
 - [ ] P11-T5 — Security events endpoint (failed-login and rate-limit counters, device-registration spikes)
 - [ ] P11-T6 — Admin web app UI (Section 12.4)
 - [ ] P11-T7 — Test proving no admin endpoint exposes envelopes/ciphertext
+
+> Verification note (P11-T1): admin tokens are HS256 with `aud="nova-admin"`,
+> `NOVA_ADMIN_JWT_SECRET`, TTL 600 s, and no refresh. Human decision: a seeded
+> admin completes first-login TOTP enrollment (`setup_ticket` + shown-once
+> secret) before any token is issued; later logins require the MFA code.
+> `TestAdminUserTokenIsolation` (T-016) passes all four cases: user token
+> accepted on a guarded user route, admin token accepted on a guarded admin
+> route, and both cross-plane tokens rejected with 401.
+> `TestAdminLoginRequiresTOTP` passes: no token before enrollment, bad code
+> rejected, token audience/TTL/role verified for both enrollment and normal
+> MFA login. `make seed-admin` ran successfully against local Postgres and
+> reported `seeded admin seed-admin@example.test with role moderator; TOTP
+> setup is required at first login` without printing the password. `gofmt -l .`
+> is empty; `go vet ./...`, `go vet -tags=integration ./...`,
+> `go test ./... -count=1`, `golangci-lint run --concurrency=1 --timeout=30m ./...`
+> (`0 issues`), `pnpm lint`, `pnpm typecheck`, `pnpm test` (web 50, mobile 86,
+> crypto 11), and OpenAPI validation all pass.
 
 **DoD P11:** moderators can action reports; audit log is append-only (UPDATE/DELETE fail).
 
