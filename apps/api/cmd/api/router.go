@@ -92,8 +92,9 @@ func routeMatches(pattern, actual string) bool {
 // handlers[10] at /v1/follow-requests, handlers[11] at /v1/blocks,
 // handlers[12] at /v1/media, handlers[13] at /v1/posts, handlers[14] at
 // /v1/comments, handlers[15] at /v1/feed, handlers[16] at /v1/stories,
-// handlers[17] at /v1/search, handlers[18] at /v1/notifications, and
-// handlers[19] at /v1/admin. Tests omit them as needed.
+// handlers[17] at /v1/search, handlers[18] at /v1/notifications,
+// handlers[19] at /v1/admin, and handlers[20] at /v1/reports. Tests omit them
+// as needed.
 func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, handlers ...http.Handler) http.Handler {
 	router := chi.NewRouter()
 
@@ -287,6 +288,14 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 		// per-user limiter keys or refresh cookies (Section 8.11).
 		router.Route("/v1/admin", func(r chi.Router) {
 			r.Mount("/", handlers[19])
+		})
+	}
+	if len(handlers) > 20 && handlers[20] != nil {
+		router.Route("/v1/reports", func(r chi.Router) {
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 600, time.Minute, ""))
+			// POST /reports: 20/hour per user (Section 9.4).
+			r.Use(userLimit(limiter, logger, cfg.JWTSecret, 20, time.Hour, "/v1/reports"))
+			r.Mount("/", handlers[20])
 		})
 	}
 

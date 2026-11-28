@@ -23,6 +23,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/media"
 	"github.com/nova/nova/apps/api/internal/messaging"
 	"github.com/nova/nova/apps/api/internal/middleware"
+	"github.com/nova/nova/apps/api/internal/moderation"
 	"github.com/nova/nova/apps/api/internal/notifications"
 	"github.com/nova/nova/apps/api/internal/platform"
 	"github.com/nova/nova/apps/api/internal/realtime"
@@ -67,6 +68,7 @@ func run() error {
 
 	identity := auth.NewService(database, rdb, cfg, logger)
 	adminService := admin.NewService(database, rdb, cfg)
+	reportService := moderation.NewService(database)
 	blob, err := platform.NewS3Blob(cfg.S3)
 	if err != nil {
 		return fmt.Errorf("create S3 blob adapter: %w", err)
@@ -123,7 +125,8 @@ func run() error {
 		stories,
 		searchRoutes,
 		inbox,
-		admin.NewHandler(adminService))
+		admin.NewHandler(adminService),
+		moderation.NewHandler(reportService, identity.RequireAuth))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,

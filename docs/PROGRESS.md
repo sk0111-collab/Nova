@@ -408,7 +408,19 @@ A task is checked only after its verification command passes, lint passes, tests
 > append-only`. `gofmt -l .`, both `go vet` modes, `go test ./... -count=1`,
 > `golangci-lint` (`0 issues`), and OpenAPI validation all pass.
 
-- [ ] P11-T3 — User-side `POST /reports`
+- [x] P11-T3 — User-side `POST /reports`
+> Verification note (P11-T3): `POST /v1/reports` is authenticated and limited
+> to 20/hour per user plus the 600/min default. Message reports require
+> evidence with exactly `{conversation_id, sender_user_id, excerpt}`; extra
+> keys are discarded, and the server never looks up private messages. Evidence
+> on other report types is rejected. Integration
+> `TestCreateReportAndEvidenceBoundary` passes, covering stored reporter/status,
+> evidence normalization, missing evidence, unknown fields, missing targets,
+> and anonymous rejection. `TestReportsRateLimitIsTwentyPerHour` passes: the
+> first 20 POSTs return 201 and the 21st returns 429 with `Retry-After`.
+> `gofmt -l .`, both `go vet` modes, `go test ./... -count=1`,
+> `golangci-lint` (`0 issues`), and OpenAPI validation all pass.
+
 - [ ] P11-T4 — Admin: users, reports queue/resolve, suspend/reinstate/revoke, content removal
 - [ ] P11-T5 — Security events endpoint (failed-login and rate-limit counters, device-registration spikes)
 - [ ] P11-T6 — Admin web app UI (Section 12.4)

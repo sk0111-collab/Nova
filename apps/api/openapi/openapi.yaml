@@ -2656,6 +2656,84 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
+  /v1/reports:
+    post:
+      summary: Submit a moderation report
+      description: |
+        For message reports the client must submit the exact excerpt it chose
+        to share. The server never fetches private message content. The UI must
+        warn "This will share the selected message(s) with Nova moderators."
+      operationId: createReport
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_type, target_id, reason]
+              additionalProperties: false
+              properties:
+                target_type:
+                  type: string
+                  enum: [user, post, comment, story, message]
+                target_id:
+                  type: string
+                  format: uuid
+                reason:
+                  type: string
+                  enum: [spam, harassment, impersonation, violence, sexual_content, other]
+                details:
+                  type: string
+                  maxLength: 1000
+                evidence:
+                  type: object
+                  description: Required only for message reports; reporter-submitted excerpt.
+                  required: [conversation_id, sender_user_id, excerpt]
+                  additionalProperties: false
+                  properties:
+                    conversation_id:
+                      type: string
+                      format: uuid
+                    sender_user_id:
+                      type: string
+                      format: uuid
+                    excerpt:
+                      type: string
+                      maxLength: 4000
+      responses:
+        "201":
+          description: Report stored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, created_at]
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    enum: [open]
+                  created_at:
+                    type: string
+                    format: date-time
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Non-message target does not exist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
   /v1/admin/auth/login:
     post:
       summary: Administrator password login
