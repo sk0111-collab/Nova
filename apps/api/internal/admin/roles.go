@@ -73,6 +73,7 @@ func RequireRole(minimum string) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			role, ok := AdminRoleFromContext(r.Context())
 			if !ok || !RoleAllows(role, minimum) {
+				SetAuditReason(r.Context(), "insufficient_role")
 				httpx.WriteError(w, httpx.ForbiddenError("Insufficient admin role"))
 				return
 			}

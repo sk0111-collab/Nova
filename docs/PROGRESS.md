@@ -393,7 +393,21 @@ A task is checked only after its verification command passes, lint passes, tests
 ## P11 — Admin & moderation
 
 - [x] P11-T1 — Admin auth (separate secret, TOTP mandatory, 10-min tokens), seed script `make seed-admin`
-- [ ] P11-T2 — Role checks + audit logging on all admin endpoints
+- [x] P11-T2 — Role checks + audit logging on all admin endpoints
+> Verification note (P11-T2): every protected admin route passes through
+> `RequireAdmin` → `Audit` → `RequireRole`, including role denials. Audit rows
+> are written before the buffered response is released and carry only an
+> action string, status, role, optional reason, and non-secret target IDs.
+> `POST /v1/admin/admins` (super_admin) is the first guarded endpoint; seeded
+> admins have `totp_enabled=false`. `TestAllRoleMinimumCombinations` checks all
+> 7 stored roles against each of the 5 explicit minimum-role sets. Integration
+> `TestAdminRoleChecksAndAudit` passes: moderator gets 403 with an audit row
+> (`POST /admins denied`, status 403, reason `insufficient_role`), super_admin
+> gets 201 with an audited target admin ID. `TestAdminAuditLogsAppendOnly`
+> (T-017) passes: UPDATE and DELETE each fail with `admin_audit_logs is
+> append-only`. `gofmt -l .`, both `go vet` modes, `go test ./... -count=1`,
+> `golangci-lint` (`0 issues`), and OpenAPI validation all pass.
+
 - [ ] P11-T3 — User-side `POST /reports`
 - [ ] P11-T4 — Admin: users, reports queue/resolve, suspend/reinstate/revoke, content removal
 - [ ] P11-T5 — Security events endpoint (failed-login and rate-limit counters, device-registration spikes)

@@ -2768,6 +2768,67 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/admin/admins:
+    post:
+      summary: Create an administrator (super_admin only)
+      operationId: createAdmin
+      security:
+        - adminBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, role]
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                role:
+                  type: string
+                  enum: [support, moderator, trust_safety, security, operations, admin, super_admin]
+      responses:
+        "201":
+          description: Created administrator; TOTP enrollment is required at first login
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, email, role, totp_required]
+                additionalProperties: false
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  email:
+                    type: string
+                    format: email
+                  role:
+                    type: string
+                  totp_required:
+                    type: boolean
+                    enum: [true]
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Insufficient admin role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Admin email already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
 components:
   securitySchemes:
     bearerAuth:

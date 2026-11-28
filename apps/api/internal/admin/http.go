@@ -28,6 +28,14 @@ func NewHandler(service *Service) http.Handler {
 	// First-login setup is an approved bootstrap extension: the operator-seeded
 	// admin has no TOTP secret until this exchange completes.
 	r.Post("/auth/totp/confirm", h.totpConfirm)
+
+	// Every protected admin route passes through authentication and the audit
+	// recorder before its role check, so denials are audited too.
+	r.Group(func(r chi.Router) {
+		r.Use(h.service.RequireAdmin)
+		r.Use(h.service.Audit)
+		r.Post("/admins", http.HandlerFunc(RequireRole(MinimumSuperAdmin)(http.HandlerFunc(h.createAdmin)).ServeHTTP))
+	})
 	return r
 }
 

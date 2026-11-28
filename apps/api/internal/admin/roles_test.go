@@ -33,6 +33,24 @@ func TestRoleSetsAreExplicit(t *testing.T) {
 	}
 }
 
+func TestAllRoleMinimumCombinations(t *testing.T) {
+	expected := map[string]map[string]bool{
+		MinimumSupport:    {RoleSupport: true, RoleOperations: true, RoleAdmin: true, RoleSuperAdmin: true},
+		MinimumModerator:  {RoleModerator: true, RoleTrustSafety: true, RoleAdmin: true, RoleSuperAdmin: true},
+		MinimumSecurity:   {RoleSecurity: true, RoleAdmin: true, RoleSuperAdmin: true},
+		MinimumAdmin:      {RoleAdmin: true, RoleSuperAdmin: true},
+		MinimumSuperAdmin: {RoleSuperAdmin: true},
+	}
+	for minimum, allowed := range expected {
+		for role := range allRoles {
+			want := allowed[role]
+			if got := RoleAllows(role, minimum); got != want {
+				t.Errorf("RoleAllows(%q, %q) = %v, want %v", role, minimum, got, want)
+			}
+		}
+	}
+}
+
 func TestRequireRoleDeniesWithoutAdminContext(t *testing.T) {
 	called := false
 	handler := RequireRole(MinimumModerator)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
