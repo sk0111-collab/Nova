@@ -469,7 +469,23 @@ append-only`. `gofmt -l .`, both `go vet` modes, `go test ./... -count=1`,
 > (web 50, mobile 86, admin 2, crypto 11) pass. ADR-006 records the session
 > and role-mapping decisions.
 
-- [ ] P11-T7 — Test proving no admin endpoint exposes envelopes/ciphertext
+- [x] P11-T7 — Test proving no admin endpoint exposes envelopes/ciphertext
+
+> Verification note (P11-T7):
+> `TestAdminRoutesAndSchemasNeverExposePrivateMessageData` walks the live chi
+> route table and compares it with an exact 17-route/method allowlist and the
+> 17 `/v1/admin/**` OpenAPI operations. It then inspects every 2xx admin JSON
+> response schema. The passing output reported 17 registered routes, 17
+> documented operations, 136 response schemas, 29 closed objects, and 111
+> properties checked. No route contains an envelope, ciphertext, plaintext,
+> conversation, attachment, or private-key fragment; no response property
+> contains `ciphertext`, `envelope`, `plaintext`, `private_key`, `body_json`,
+> `recipient_device_id`, or `sender_device_id`; concrete objects are closed with
+> `additionalProperties: false`; and free-form metadata documents that it is
+> non-secret. The required TOTP setup `secret`, reporter-submitted evidence, and
+> public `body` fields remain explicit, intentional exceptions. ADR-007 records
+> the proof design. `make openapi-check`, `gofmt -l .`, both `go vet` modes,
+> `go test ./... -count=1`, and golangci-lint (`0 issues`) pass.
 
 > Verification note (P11-T1): admin tokens are HS256 with `aud="nova-admin"`,
 > `NOVA_ADMIN_JWT_SECRET`, TTL 600 s, and no refresh. Human decision: a seeded
@@ -488,7 +504,19 @@ setup is required at first login` without printing the password. `gofmt -l .`
 > (`0 issues`), `pnpm lint`, `pnpm typecheck`, `pnpm test` (web 50, mobile 86,
 > crypto 11), and OpenAPI validation all pass.
 
-**DoD P11:** moderators can action reports; audit log is append-only (UPDATE/DELETE fail).
+**DoD P11 evidence:** targeted Go integration runs of `TestAdminOperations` and
+`TestAdminAuditLogsAppendOnly` with `-tags=integration -count=1 -v` passed both
+tests. `TestAdminOperations` seeds a `moderator`, resolves a report with that
+moderator token, verifies the report status and moderation-action side effect,
+and requires an audit row for `POST /reports/{id}/resolve` with status `200` and
+role `moderator`. `TestAdminAuditLogsAppendOnly` proves UPDATE and DELETE each
+fail with `admin_audit_logs is append-only`. Final full `make test-integration`
+ran with the detached worker paused (PIDs 9416 and 17400) and reported
+`INTEGRATION_EXIT=0` at `2026-11-28T17:05:06.1684954+05:45`; the wrapper
+restarted the worker via WMI (`WORKER_RESTART_WMI_RETURN=0`, PID 14428).
+Final root gates pass: `pnpm lint`, `pnpm typecheck`, and `pnpm test` (admin 2,
+web 50, mobile 86, crypto 11), plus detached-server admin Playwright
+`E2E_NO_WEBSERVER=1 pnpm --filter nova-admin e2e` (4 passed).
 
 ## P12 — Production cryptography and calls (requires human decisions)
 

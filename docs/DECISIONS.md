@@ -87,3 +87,24 @@ The UI gate is only a convenience: every admin route still passes through
 `RequireAdmin` → audit → `RequireRole` on the server. Report-detail message
 evidence is rendered exactly as reporter-submitted text, with the mandated
 privacy note and no server-side message lookup.
+
+## ADR-007 — Admin privacy proof is a route-table and schema allowlist (P11-T7)
+
+**Context.** Section 14 requires a test proving no admin endpoint exposes
+envelopes or ciphertext. A string search alone cannot prove the absence of an
+unregistered route, and an OpenAPI-only scan cannot catch a handler that was
+mounted but undocumented. Section 12.4 intentionally displays TOTP setup
+secrets, reporter-submitted message evidence, and public post/comment bodies, so
+a blanket ban on words like `secret`, `conversation_id`, `excerpt`, or `body`
+would reject required behavior.
+
+**Decision.** `TestAdminRoutesAndSchemasNeverExposePrivateMessageData` compares
+the live `chi.Walk` route table with an exact 17-route/method allowlist and with
+the `/v1/admin/**` OpenAPI operations. Every 2xx admin JSON response schema is
+walked recursively: concrete objects must set `additionalProperties: false`,
+free-form objects must document that they are non-secret, and property names
+must not contain E2EE-only fields (`ciphertext`, `envelope`, `plaintext`,
+`private_key`, `body_json`, `recipient_device_id`, `sender_device_id`). The
+intentional TOTP setup `secret`, reporter evidence fields, and public `body`
+remain explicit exceptions. This proves both that no hidden admin route exists
+and that no documented response can return private message content.

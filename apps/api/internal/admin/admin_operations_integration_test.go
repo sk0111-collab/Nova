@@ -53,7 +53,7 @@ func TestAdminOperations(t *testing.T) {
 	router := admin.NewHandler(service)
 
 	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
-	adminID, supportID := uuid.New(), uuid.New()
+	adminID, moderatorID, supportID := uuid.New(), uuid.New(), uuid.New()
 	targetID, reporterID := uuid.New(), uuid.New()
 	sessionID, deviceID := uuid.New(), uuid.New()
 	postID, secondPostID, commentID, storyID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
@@ -61,9 +61,10 @@ func TestAdminOperations(t *testing.T) {
 
 	if _, err := database.Pool.Exec(ctx, `
 		INSERT INTO admin_users (id, email, password_hash, role) VALUES
-		  ($1, $2, 'not-used', $3), ($4, $5, 'not-used', $6)`,
+		  ($1, $2, 'not-used', $3), ($4, $5, 'not-used', $6), ($7, $8, 'not-used', $9)`,
 		adminID, "ops-super-"+suffix+"@example.test", admin.RoleSuperAdmin,
-		supportID, "ops-support-"+suffix+"@example.test", admin.RoleSupport); err != nil {
+		supportID, "ops-support-"+suffix+"@example.test", admin.RoleSupport,
+		moderatorID, "ops-moderator-"+suffix+"@example.test", admin.RoleModerator); err != nil {
 		t.Fatalf("seed admins: %v", err)
 	}
 	if _, err := database.Pool.Exec(ctx, `
@@ -122,7 +123,7 @@ func TestAdminOperations(t *testing.T) {
 			`DELETE FROM devices WHERE id = $1`,
 			`DELETE FROM sessions WHERE id = $1`,
 			`DELETE FROM users WHERE id = ANY($1::uuid[])`,
-			`DELETE FROM admin_users WHERE id = ANY($2::uuid[])`,
+			`DELETE FROM admin_users WHERE id = ANY($3::uuid[])`,
 		}
 		reportIDs := []uuid.UUID{userReportID, postReportID, messageReportID}
 		_, _ = database.Pool.Exec(ctx, cleanup[0], reportIDs)
@@ -133,7 +134,7 @@ func TestAdminOperations(t *testing.T) {
 		_, _ = database.Pool.Exec(ctx, cleanup[5], deviceID)
 		_, _ = database.Pool.Exec(ctx, cleanup[6], sessionID)
 		_, _ = database.Pool.Exec(ctx, cleanup[7], []uuid.UUID{targetID, reporterID})
-		_, _ = database.Pool.Exec(ctx, cleanup[8], []uuid.UUID{adminID, supportID})
+		_, _ = database.Pool.Exec(ctx, cleanup[8], []uuid.UUID{adminID, supportID}, []uuid.UUID{moderatorID})
 	})
 
 	token := func(id uuid.UUID, role string) string {
@@ -145,6 +146,7 @@ func TestAdminOperations(t *testing.T) {
 		return raw
 	}
 	superToken := token(adminID, admin.RoleSuperAdmin)
+	moderatorToken := token(moderatorID, admin.RoleModerator)
 	supportToken := token(supportID, admin.RoleSupport)
 
 	do := func(method, path string, body any, bearer string) *httptest.ResponseRecorder {
@@ -293,9 +295,22 @@ func TestAdminOperations(t *testing.T) {
 		t.Fatalf("reported public body = %q", postReport.Target.Body)
 	}
 
+	// P11 DoD: a moderator, not only a super admin, can action a report. The
+	// same call must produce an audited 200 for the moderator role.
 	resolved := do(http.MethodPost, "/reports/"+postReportID.String()+"/resolve",
-		map[string]string{"action": "remove_content", "note": "Public spam removed"}, superToken)
+		map[string]string{"action": "remove_content", "note": "Public spam removed"}, moderatorToken)
 	expect(resolved, http.StatusOK)
+	var moderatorResolveAudits int
+	if err := database.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM admin_audit_logs
+		WHERE admin_id = $1 AND action = 'POST /reports/{id}/resolve'
+		  AND metadata->>'status' = '200' AND metadata->>'role' = 'moderator'`, moderatorID).
+		Scan(&moderatorResolveAudits); err != nil {
+		t.Fatalf("count moderator resolve audits: %v", err)
+	}
+	if moderatorResolveAudits == 0 {
+		t.Fatal("moderator report action was not audited with status 200")
+	}
 	var reportStatus string
 	if err := database.Pool.QueryRow(ctx, `SELECT status FROM reports WHERE id = $1`, postReportID).
 		Scan(&reportStatus); err != nil {

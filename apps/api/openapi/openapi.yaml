@@ -3612,6 +3612,7 @@ paths:
                           nullable: true
                         metadata:
                           type: object
+                          description: Non-secret moderation metadata only; never contains message content, ciphertext, or secrets.
                         ip:
                           type: string
                           nullable: true
