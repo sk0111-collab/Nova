@@ -354,9 +354,39 @@ A task is checked only after its verification command passes, lint passes, tests
 
 ## P10 — Notifications
 
-- [ ] P10-T1 — In-app notifications list + WS `notification` frames + unread badge
-- [ ] P10-T2 — `Pusher` interface; `LogPusher` (dev); FCM/APNs/WebPush adapters behind config
-- [ ] P10-T3 — Payload-privacy test: assert every push payload equals one of the allowed generic shapes
+- [x] P10-T1 — In-app notifications list + WS `notification` frames + unread badge
+- [x] P10-T2 — `Pusher` interface; `LogPusher` (dev); FCM/APNs/WebPush adapters behind config
+- [x] P10-T3 — Payload-privacy test: assert every push payload equals one of the allowed generic shapes
+
+> Verification note (P10-T1): notifications are created transactionally with
+> an outbox row; the worker republishes it as the exact frame
+> `{"type":"notification","notification_id":...}`. Web and mobile badge handlers
+> refetch authoritative `/v1/notifications`. The targeted integration test
+> `TestNotificationOutboxEmitsWSFrame` passed with
+> `ok github.com/nova/nova/apps/api/internal/realtime 18.583s`.
+
+> Verification note (P10-T2): default provider is `log`; FCM/APNs/WebPush are
+> enabled only by complete credential sets, and missing credentials are an
+> error. Adapter tests prove credentials never enter payload bodies or logs.
+> `gofmt -l .`, `go vet ./...`, `go test ./... -count=1`, `pnpm lint`, and
+> `golangci-lint run --concurrency=1 --timeout=30m ./...` (`0 issues`) all pass.
+
+> Verification note (P10-T3): `make test-payload-privacy` passes both
+> `TestPushPayloadPrivacy` (`ok .../notifications 0.394s`) and
+> `TestAdaptersSendOnlyGenericContent` (`ok .../platform 1.915s`), including
+> rejection of any extra payload field. The explicit Make target is wired into
+> CI. P10 follow-up commits add the content-free `new_message` push hook
+> (`0d93854`), isolate realtime tests from stale frames (`6c80837`), and publish
+> only the targeted outbox rows during integration (`26dcb15`).
+
+> Verification note (P10 final): the full detached integration rerun finished
+> 2026-11-27T19:57:30+05:45 with `INTEGRATION_EXIT=0` and every package `ok`,
+> including `internal/realtime 42.625s` and `internal/notifications 2.007s`.
+> `gofmt -l .`, `go test ./... -count=1`, `go vet -tags=integration`, OpenAPI
+> validation, `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `golangci-lint`
+> all pass. The detached worker was paused for the suite and restarted via WMI
+> afterward (`worker.log`: `worker started`, `jobs=6`, `tick=500ms` at
+> 2026-11-28T08:56:40+05:45); no Android on-device claim is made here.
 
 **DoD P10:** notifications work in dev; push payload privacy test enforced in CI.
 
