@@ -56,16 +56,27 @@ type LoginResult struct {
 	Role        string
 }
 
-// Service owns admin credential state and ticket storage.
+// Service owns admin credential state and ticket storage. Identity and
+// RedisClient are optional for credential-only tests; the API wires them so
+// user operations can revoke sessions and device sockets.
 type Service struct {
-	DB     *db.DB
-	Redis  redis.UniversalClient
-	Config *config.Config
+	DB          *db.DB
+	Redis       redis.UniversalClient
+	Config      *config.Config
+	Identity    *auth.Service
+	RedisClient *redis.Client
 }
 
 // NewService constructs the admin credential service.
 func NewService(database *db.DB, cache redis.UniversalClient, cfg *config.Config) *Service {
 	return &Service{DB: database, Redis: cache, Config: cfg}
+}
+
+// SetUserOperations injects the user identity service and Redis client needed
+// by suspension and session revocation.
+func (s *Service) SetUserOperations(identity *auth.Service, client *redis.Client) {
+	s.Identity = identity
+	s.RedisClient = client
 }
 
 // Login checks the password and returns either a normal MFA ticket or the

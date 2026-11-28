@@ -68,6 +68,7 @@ func run() error {
 
 	identity := auth.NewService(database, rdb, cfg, logger)
 	adminService := admin.NewService(database, rdb, cfg)
+	adminService.SetUserOperations(identity, rdb)
 	reportService := moderation.NewService(database)
 	blob, err := platform.NewS3Blob(cfg.S3)
 	if err != nil {

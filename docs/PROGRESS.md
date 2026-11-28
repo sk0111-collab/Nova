@@ -394,6 +394,7 @@ A task is checked only after its verification command passes, lint passes, tests
 
 - [x] P11-T1 — Admin auth (separate secret, TOTP mandatory, 10-min tokens), seed script `make seed-admin`
 - [x] P11-T2 — Role checks + audit logging on all admin endpoints
+
 > Verification note (P11-T2): every protected admin route passes through
 > `RequireAdmin` → `Audit` → `RequireRole`, including role denials. Audit rows
 > are written before the buffered response is released and carry only an
@@ -405,10 +406,11 @@ A task is checked only after its verification command passes, lint passes, tests
 > (`POST /admins denied`, status 403, reason `insufficient_role`), super_admin
 > gets 201 with an audited target admin ID. `TestAdminAuditLogsAppendOnly`
 > (T-017) passes: UPDATE and DELETE each fail with `admin_audit_logs is
-> append-only`. `gofmt -l .`, both `go vet` modes, `go test ./... -count=1`,
+append-only`. `gofmt -l .`, both `go vet` modes, `go test ./... -count=1`,
 > `golangci-lint` (`0 issues`), and OpenAPI validation all pass.
 
 - [x] P11-T3 — User-side `POST /reports`
+
 > Verification note (P11-T3): `POST /v1/reports` is authenticated and limited
 > to 20/hour per user plus the 600/min default. Message reports require
 > evidence with exactly `{conversation_id, sender_user_id, excerpt}`; extra
@@ -421,7 +423,21 @@ A task is checked only after its verification command passes, lint passes, tests
 > `gofmt -l .`, both `go vet` modes, `go test ./... -count=1`,
 > `golangci-lint` (`0 issues`), and OpenAPI validation all pass.
 
-- [ ] P11-T4 — Admin: users, reports queue/resolve, suspend/reinstate/revoke, content removal
+- [x] P11-T4 — Admin: users, reports queue/resolve, suspend/reinstate/revoke, content removal
+
+> Verification note (P11-T4): all Section 8.11 routes are mounted behind
+> `RequireAdmin` → `Audit` → `RequireRole`. User search/detail expose profile
+> metadata, sessions, device counts and user-targeted report history only;
+> suspension and session revocation tear down sockets, envelopes, devices and
+> sessions. Moderation resolve records `moderation_actions`, updates
+> `reports.status`, and applies the requested side effect. Message report detail
+> returns only the reporter-submitted evidence and never loads private
+> messages. Integration `TestAdminOperations` passes and asserts exact wire
+> keys for every added endpoint, report resolution side effects, role denial,
+> and audit rows for all guarded calls; `TestAdminRoleChecksAndAudit` and
+> `TestAdminAuditLogsAppendOnly` (T-017) still pass. `gofmt -l .`, both
+> `go vet` modes, `go test ./... -count=1`, and OpenAPI validation pass.
+
 - [ ] P11-T5 — Security events endpoint (failed-login and rate-limit counters, device-registration spikes)
 - [ ] P11-T6 — Admin web app UI (Section 12.4)
 - [ ] P11-T7 — Test proving no admin endpoint exposes envelopes/ciphertext
@@ -437,7 +453,7 @@ A task is checked only after its verification command passes, lint passes, tests
 > rejected, token audience/TTL/role verified for both enrollment and normal
 > MFA login. `make seed-admin` ran successfully against local Postgres and
 > reported `seeded admin seed-admin@example.test with role moderator; TOTP
-> setup is required at first login` without printing the password. `gofmt -l .`
+setup is required at first login` without printing the password. `gofmt -l .`
 > is empty; `go vet ./...`, `go vet -tags=integration ./...`,
 > `go test ./... -count=1`, `golangci-lint run --concurrency=1 --timeout=30m ./...`
 > (`0 issues`), `pnpm lint`, `pnpm typecheck`, `pnpm test` (web 50, mobile 86,

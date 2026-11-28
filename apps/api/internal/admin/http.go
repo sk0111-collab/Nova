@@ -34,9 +34,26 @@ func NewHandler(service *Service) http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(h.service.RequireAdmin)
 		r.Use(h.service.Audit)
-		r.Post("/admins", http.HandlerFunc(RequireRole(MinimumSuperAdmin)(http.HandlerFunc(h.createAdmin)).ServeHTTP))
+		r.Get("/dashboard", guarded(MinimumSupport, h.dashboard))
+		r.Get("/users", guarded(MinimumSupport, h.listUsers))
+		r.Get("/users/{id}", guarded(MinimumSupport, h.getUser))
+		r.Post("/users/{id}/suspend", guarded(MinimumModerator, h.suspendUser))
+		r.Post("/users/{id}/reinstate", guarded(MinimumModerator, h.reinstateUser))
+		r.Post("/users/{id}/revoke-sessions", guarded(MinimumSecurity, h.revokeSessions))
+		r.Get("/reports", guarded(MinimumModerator, h.listReports))
+		r.Get("/reports/{id}", guarded(MinimumModerator, h.getReport))
+		r.Post("/reports/{id}/resolve", guarded(MinimumModerator, h.resolveReport))
+		r.Delete("/posts/{id}", guarded(MinimumModerator, h.deletePost))
+		r.Delete("/comments/{id}", guarded(MinimumModerator, h.deleteComment))
+		r.Get("/audit-logs", guarded(MinimumAdmin, h.listAuditLogs))
+		r.Post("/admins", guarded(MinimumSuperAdmin, h.createAdmin))
 	})
 	return r
+}
+
+// guarded adapts a role-check middleware to chi's http.HandlerFunc route API.
+func guarded(minimum string, next http.HandlerFunc) http.HandlerFunc {
+	return http.HandlerFunc(RequireRole(minimum)(next).ServeHTTP)
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
