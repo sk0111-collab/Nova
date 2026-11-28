@@ -70,3 +70,20 @@ rate-limit hits, and device registrations. Raw identifiers, passwords, tokens,
 private message content, and device IDs are never stored or returned. The admin
 endpoint returns durable rows plus live counters and is guarded by the
 `security` role set.
+
+## ADR-006 — Admin console session and role mapping (P11-T6)
+
+**Context.** Section 12.4 requires `apps/admin` to run on its own origin, use its own
+`/login` → TOTP flow, share no cookies with `apps/web`, and show only role-appropriate
+navigation while the backend remains the authority. Section 8.11 defines explicit,
+non-hierarchical role sets rather than a single permission ladder.
+
+**Decision.** The admin console keeps its 10-minute admin bearer token in React
+memory and sends it only as an `Authorization` header with `credentials: 'omit'`;
+it sets no cookies. Client-side navigation is filtered with the same explicit
+role sets as the API (`support/operations`, `moderator/trust_safety`, `security`,
+`admin`, `super_admin`), and each role lands on its first authorized screen.
+The UI gate is only a convenience: every admin route still passes through
+`RequireAdmin` → audit → `RequireRole` on the server. Report-detail message
+evidence is rendered exactly as reporter-submitted text, with the mandated
+privacy note and no server-side message lookup.

@@ -453,7 +453,22 @@ append-only`. `gofmt -l .`, both `go vet` modes, `go test ./... -count=1`,
 > `gofmt -l .`, both `go vet` modes, `go test ./... -count=1`,
 > `golangci-lint` (`0 issues`), and OpenAPI validation pass.
 
-- [ ] P11-T6 — Admin web app UI (Section 12.4)
+- [x] P11-T6 — Admin web app UI (Section 12.4)
+
+> Verification note (P11-T6): `apps/admin` is a separate `nova-admin` Next.js app
+> on port 3001 with its own `/login` → TOTP enrollment/verification flow, an
+> in-memory admin token, `credentials: 'omit'` on every API call, and no cookies.
+> The detached `next dev` origin returned `200` for `/login`; the detached API
+> returned `200 {"status":"ok"}` for `/healthz`. With both servers detached,
+> `E2E_NO_WEBSERVER=1 pnpm --filter nova-admin e2e` passed all 4 Playwright
+> tests: strict nonce CSP/HSTS/nosniff/no-referrer/Permissions-Policy/DENY/
+> no-store headers with no `set-cookie`, every super-admin screen plus a real
+> report action, moderator-only navigation with an empty cookie jar, and the
+> exact message-report privacy note. `pnpm --filter nova-admin test` passed
+> 2 role-mapping tests; root `pnpm lint`, `pnpm typecheck`, and `pnpm test`
+> (web 50, mobile 86, admin 2, crypto 11) pass. ADR-006 records the session
+> and role-mapping decisions.
+
 - [ ] P11-T7 — Test proving no admin endpoint exposes envelopes/ciphertext
 
 > Verification note (P11-T1): admin tokens are HS256 with `aud="nova-admin"`,
