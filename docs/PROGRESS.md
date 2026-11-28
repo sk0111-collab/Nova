@@ -528,6 +528,14 @@ web 50, mobile 86, crypto 11), plus detached-server admin Playwright
 
 **DoD P12:** dev engine cannot be shipped; production engine passes all messaging tests.
 
+> P12 status (human decision 2026-11-28): P12 remains an explicitly accepted
+> gap. ADR-008 records that no audited implementation supports all Nova target
+> platforms, and the human chose not to adopt AGPL-3.0-only libsignal with a
+> custom React Native bridge and downgraded web E2EE claims. No production
+> implementation was selected, so P12-T1 stays unchecked and T2/T3 are not
+> started. The development engine remains development-only; do not ship it as
+> production crypto.
+
 ## P13 — Hardening, observability, deployment
 
 - [ ] P13-T1 — Observability: Prometheus metrics (`/metrics` on separate internal port), OpenTelemetry tracing, structured logs; Grafana dashboard JSON

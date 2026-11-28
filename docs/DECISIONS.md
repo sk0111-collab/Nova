@@ -108,3 +108,59 @@ must not contain E2EE-only fields (`ciphertext`, `envelope`, `plaintext`,
 intentional TOTP setup `secret`, reporter evidence fields, and public `body`
 remain explicit exceptions. This proves both that no hidden admin route exists
 and that no documented response can return private message content.
+
+## ADR-008 — Production Signal engine is blocked on platform support and AGPL acceptance (P12-T1, human decision recorded)
+
+**Context.** NOVA_BUILD_SPEC.md Section 11.4 requires an audited Signal-protocol
+implementation with PQXDH, Double Ratchet, and Sesame-style multi-device
+handling. Before selecting it, the agent must verify current maintenance status,
+license compatibility, and React Native and browser/WASM support from the
+library's official repository, write this ADR, and stop for human approval if no
+audited implementation supports a target platform. Nova targets a browser web
+app and an Expo/React Native mobile app.
+
+**Findings (verified 2026-11-28).**
+
+- **Maintenance.** The official `signalapp/libsignal` README says the library is
+  used by Signal's Android, iOS, and Desktop clients and server. The npm package
+  `@signalapp/libsignal-client` is at `0.108.7` with Signal maintainers and
+  GitHub Actions publishing builds; the repository `LICENSE` carries copyright
+  `2020-2026 Signal Messenger, LLC`. The README also says use outside Signal is
+  unsupported and the Java, Swift, TypeScript, and bridge APIs may change
+  without notice.
+- **License.** `LICENSE` and npm metadata both state AGPL-3.0-only. This is
+  strong network copyleft and requires explicit human legal/product acceptance;
+  compatibility with Nova's intended distribution cannot be assumed.
+- **Platform support.** Official artifacts are Java/Android (`libsignal-android`
+  AAR plus `libsignal-client`), Swift/iOS, and Node TypeScript. The Node package
+  ships native binaries only for Windows, macOS, and Debian-flavored Linux. The
+  official README documents no browser or WASM build. In official issue #598 a
+  Signal maintainer states that modern libsignal-client "does not support" web
+  applications and that Signal does not currently support any library for web
+  use; the old `libsignal-protocol-javascript` is unmaintained. Official issues
+  #350 (WASM bridge) and #500 (React Native) are closed without an official
+  browser/WASM or React Native target. Using the official Java/Swift bindings
+  from React Native would require a custom native bridge; community wrappers
+  and TypeScript ports are outside official support and were not shown to be
+  audited or PQXDH-capable.
+- **Audit evidence.** Signal's official specifications document formal analysis
+  of PQXDH and Sesame. The reviewed official repository and package metadata do
+  not publish a third-party implementation audit report, so upstream usage and
+  protocol analysis alone are not treated as an implementation audit.
+
+**Human decision (2026-11-28).** Keep P12 blocked. Adopt no production
+implementation; keep `DevStaticEcdhEngine` development-only and do not migrate
+clients, add PQ prekey columns, or create a production crypto CI guard. This is
+an explicitly accepted gap for the Section 17 launch checklist. P12-T1 remains
+unchecked because no audited implementation was selected or adopted. The
+alternative path considered was official libsignal native bindings for mobile
+with a custom React Native bridge and web explicitly marked "limited trust, no
+E2EE guarantees", but the human did not approve that trade-off.
+
+**Sources.** `https://github.com/signalapp/libsignal` (README and LICENSE),
+`https://registry.npmjs.org/@signalapp/libsignal-client/latest`,
+`https://github.com/signalapp/libsignal/issues/598`,
+`https://github.com/signalapp/libsignal/issues/350`,
+`https://github.com/signalapp/libsignal/issues/500`,
+`https://signal.org/docs/specifications/pqxdh/`, and
+`https://signal.org/docs/specifications/sesame/`.
