@@ -60,6 +60,7 @@ type AuthLimits struct {
 	Counter        Counter
 	Logger         *slog.Logger
 	TrustedProxies []netip.Prefix
+	HitHook        HitHook
 }
 
 // Handler wraps an auth router with the applicable limits.
@@ -120,6 +121,9 @@ func (a AuthLimits) allow(w http.ResponseWriter, r *http.Request, key string, li
 		return false
 	}
 	if int(count) > limit {
+		if a.HitHook != nil {
+			a.HitHook(r.Context(), key, r.URL.Path, count)
+		}
 		retryAfter := int(math.Ceil(ttl.Seconds()))
 		writeAuthLimitError(w, retryAfter)
 		return false

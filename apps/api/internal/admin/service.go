@@ -18,6 +18,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/auth"
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/db"
+	"github.com/nova/nova/apps/api/internal/security"
 )
 
 var (
@@ -65,6 +66,10 @@ type Service struct {
 	Config      *config.Config
 	Identity    *auth.Service
 	RedisClient *redis.Client
+	Security    *security.Service
+
+	// FailedLoginHook observes rejected admin password attempts.
+	FailedLoginHook func(context.Context, string, string)
 }
 
 // NewService constructs the admin credential service.
@@ -77,6 +82,22 @@ func NewService(database *db.DB, cache redis.UniversalClient, cfg *config.Config
 func (s *Service) SetUserOperations(identity *auth.Service, client *redis.Client) {
 	s.Identity = identity
 	s.RedisClient = client
+}
+
+// SetSecurity wires durable security telemetry and the failed-login hook.
+func (s *Service) SetSecurity(service *security.Service) {
+	s.Security = service
+	s.FailedLoginHook = func(ctx context.Context, ip, identifier string) {
+		service.RecordFailedLogin(ctx, "admin", ip, identifier)
+	}
+}
+
+// failedLogin records the attempt before returning the uniform admin error.
+func (s *Service) failedLogin(ctx context.Context, email, ip string) error {
+	if s.FailedLoginHook != nil {
+		s.FailedLoginHook(ctx, ip, "admin:"+email)
+	}
+	return ErrInvalidCredentials
 }
 
 // Login checks the password and returns either a normal MFA ticket or the
@@ -97,13 +118,13 @@ func (s *Service) Login(ctx context.Context, email, password, ip, userAgent stri
 		Scan(&id, &hash, &role, &status, &enabled, &encrypted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_ = auth.DummyVerifyPassword()
-		return nil, ErrInvalidCredentials
+		return nil, s.failedLogin(ctx, email, ip)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("load admin credentials: %w", err)
 	}
 	if !auth.VerifyPassword(hash, password) || status != "active" {
-		return nil, ErrInvalidCredentials
+		return nil, s.failedLogin(ctx, email, ip)
 	}
 
 	if enabled {

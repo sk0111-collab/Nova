@@ -45,6 +45,7 @@ func NewHandler(service *Service) http.Handler {
 		r.Post("/reports/{id}/resolve", guarded(MinimumModerator, h.resolveReport))
 		r.Delete("/posts/{id}", guarded(MinimumModerator, h.deletePost))
 		r.Delete("/comments/{id}", guarded(MinimumModerator, h.deleteComment))
+		r.Get("/security/events", guarded(MinimumSecurity, h.securityEvents))
 		r.Get("/audit-logs", guarded(MinimumAdmin, h.listAuditLogs))
 		r.Post("/admins", guarded(MinimumSuperAdmin, h.createAdmin))
 	})

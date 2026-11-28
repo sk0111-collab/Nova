@@ -51,13 +51,14 @@ func authUserLimitKey(secret []byte) func(*http.Request) string {
 // limit only applies to POSTs matching it, either exactly or as a chi-style
 // wildcard pattern using stdlib path.Match semantics (for example
 // /v1/posts/*/comments). Exact matches keep working as before.
-func userLimit(counter middleware.Counter, logger *slog.Logger, secret []byte, limit int, window time.Duration, path string) func(http.Handler) http.Handler {
+func userLimitWithHook(counter middleware.Counter, logger *slog.Logger, secret []byte, limit int, window time.Duration, path string, hitHook middleware.HitHook) func(http.Handler) http.Handler {
 	return middleware.RateLimit{
 		Counter:    counter,
 		Limit:      limit,
 		Window:     window,
 		Logger:     logger,
 		FailClosed: true,
+		HitHook:    hitHook,
 		KeyFunc: func(r *http.Request) string {
 			if path != "" && (r.Method != http.MethodPost || !routeMatches(path, r.URL.Path)) {
 				return ""
@@ -74,6 +75,11 @@ func userLimit(counter middleware.Counter, logger *slog.Logger, secret []byte, l
 	}.Handler
 }
 
+// userLimit is the no-telemetry form used by unit tests.
+func userLimit(counter middleware.Counter, logger *slog.Logger, secret []byte, limit int, window time.Duration, path string) func(http.Handler) http.Handler {
+	return userLimitWithHook(counter, logger, secret, limit, window, path, nil)
+}
+
 // routeMatches supports both exact paths and chi-style '*' wildcards. A
 // wildcard never crosses a '/' boundary, matching path.Match.
 func routeMatches(pattern, actual string) bool {
@@ -84,7 +90,19 @@ func routeMatches(pattern, actual string) bool {
 	return err == nil && matched
 }
 
-// newRouter builds the HTTP handler. Optional handlers are mounted in order:
+// routerHooks carries security telemetry observers into every limiter.
+type routerHooks struct {
+	RateLimitHit middleware.HitHook
+}
+
+// newRouter builds the HTTP handler without security telemetry. Tests use this
+// form; the API process calls newRouterWithSecurity.
+func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, handlers ...http.Handler) http.Handler {
+	return newRouterWithSecurity(cfg, database, cache, limiter, logger, routerHooks{}, handlers...)
+}
+
+// newRouterWithSecurity builds the HTTP handler and wires limiter hit telemetry.
+// Optional handlers are mounted in order:
 // handlers[0] at /v1/auth, handlers[1] at /v1/users, handlers[2] at
 // /v1/devices, handlers[3] at /v1/keys, handlers[4] at /v1/conversations,
 // handlers[5] at /v1/messages, handlers[6] at /v1/realtime, handlers[7] at
@@ -95,7 +113,12 @@ func routeMatches(pattern, actual string) bool {
 // handlers[17] at /v1/search, handlers[18] at /v1/notifications,
 // handlers[19] at /v1/admin, and handlers[20] at /v1/reports. Tests omit them
 // as needed.
-func newRouter(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, handlers ...http.Handler) http.Handler {
+func newRouterWithSecurity(cfg *config.Config, database, cache healthChecker, limiter middleware.Counter, logger *slog.Logger, hooks routerHooks, handlers ...http.Handler) http.Handler {
+	// Keep every existing call site unchanged while attaching telemetry to the
+	// shared per-user limiter.
+	userLimit := func(counter middleware.Counter, logger *slog.Logger, secret []byte, limit int, window time.Duration, path string) func(http.Handler) http.Handler {
+		return userLimitWithHook(counter, logger, secret, limit, window, path, hooks.RateLimitHit)
+	}
 	router := chi.NewRouter()
 
 	router.Use(middleware.RequestID)
@@ -109,6 +132,7 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 		Window:         time.Minute,
 		Logger:         logger,
 		TrustedProxies: cfg.TrustedProxies,
+		HitHook:        hooks.RateLimitHit,
 	}.Handler)
 
 	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -148,6 +172,7 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 				Counter:        limiter,
 				Logger:         logger,
 				TrustedProxies: cfg.TrustedProxies,
+				HitHook:        hooks.RateLimitHit,
 			}.Handler)
 			// Authenticated auth calls use the per-user default of 600/min.
 			// The token is parsed here because identity is not yet in the
@@ -158,6 +183,7 @@ func newRouter(cfg *config.Config, database, cache healthChecker, limiter middle
 				Window:     time.Minute,
 				Logger:     logger,
 				FailClosed: true,
+				HitHook:    hooks.RateLimitHit,
 				KeyFunc:    authUserLimitKey(cfg.JWTSecret),
 			}.Handler)
 			r.Mount("/", handlers[0])

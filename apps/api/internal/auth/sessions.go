@@ -112,13 +112,13 @@ func (s *Service) Login(ctx context.Context, identifier, password, client, userA
 		  AND u.status = 'active'`, identifier).Scan(&userID, &passwordHash, &totpEnabled, &verified)
 	if errors.Is(err, pgx.ErrNoRows) {
 		DummyVerifyPassword()
-		return nil, ErrInvalidCredentials
+		return nil, s.failedLogin(ctx, identifier, ip)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("look up login identity: %w", err)
 	}
 	if !VerifyPassword(passwordHash, password) {
-		return nil, ErrInvalidCredentials
+		return nil, s.failedLogin(ctx, identifier, ip)
 	}
 	if !verified {
 		return nil, ErrEmailUnverified
@@ -141,6 +141,15 @@ func (s *Service) Login(ctx context.Context, identifier, password, client, userA
 	}
 	pair.User = user
 	return &LoginResult{Tokens: &pair}, nil
+}
+
+// failedLogin records the attempt before returning the uniform credential
+// error so responses never reveal whether the identifier exists.
+func (s *Service) failedLogin(ctx context.Context, identifier, ip string) error {
+	if s.FailedLoginHook != nil {
+		s.FailedLoginHook(ctx, ip, identifier)
+	}
+	return ErrInvalidCredentials
 }
 
 // Refresh rotates a refresh token. A token belonging to a revoked session is

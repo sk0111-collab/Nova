@@ -28,6 +28,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/platform"
 	"github.com/nova/nova/apps/api/internal/realtime"
 	"github.com/nova/nova/apps/api/internal/search"
+	"github.com/nova/nova/apps/api/internal/security"
 	"github.com/nova/nova/apps/api/internal/social"
 	"github.com/nova/nova/apps/api/internal/users"
 )
@@ -69,6 +70,11 @@ func run() error {
 	identity := auth.NewService(database, rdb, cfg, logger)
 	adminService := admin.NewService(database, rdb, cfg)
 	adminService.SetUserOperations(identity, rdb)
+	securityService := security.NewService(database, rdb, logger)
+	identity.SetFailedLoginHook(func(ctx context.Context, ip, identifier string) {
+		securityService.RecordFailedLogin(ctx, "user", ip, identifier)
+	})
+	adminService.SetSecurity(securityService)
 	reportService := moderation.NewService(database)
 	blob, err := platform.NewS3Blob(cfg.S3)
 	if err != nil {
@@ -77,6 +83,7 @@ func run() error {
 	profiles := users.NewService(database, identity, blob)
 	deviceEvents := devices.OutboxHook{DB: database, Logger: logger}
 	deviceService := devices.NewService(database, deviceEvents, identity)
+	deviceService.SetRegistrationHook(securityService.RecordDeviceRegistration)
 	realtimeServer := realtime.NewServer(database, rdb, logger, []string{cfg.WebOrigin, cfg.AdminOrigin})
 	keyService := keys.NewService(database)
 	// A device whose one-time prekeys run low is notified over its own socket.
@@ -107,7 +114,8 @@ func run() error {
 	searchService := search.NewService(database)
 	searchRoutes := search.NewHandler(searchService, identity.RequireAuth)
 	inbox := notifications.NewInboxHandler(pushService, identity.RequireAuth)
-	router := newRouter(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
+	router := newRouterWithSecurity(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
+		routerHooks{RateLimitHit: securityService.RecordRateLimitHit},
 		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth, posts.RegisterUserPosts),
 		devices.NewHandler(deviceService, identity.RequireAuth),
 		keys.NewHandler(keyService, identity.RequireAuth),

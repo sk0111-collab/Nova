@@ -33,6 +33,11 @@ type Counter interface {
 	Increment(ctx context.Context, key string, window time.Duration) (int64, time.Duration, error)
 }
 
+// HitHook observes a request rejected by any fixed-window limiter. It receives
+// the limiter key, request path, and the counter value that exceeded the limit.
+// Keys never contain passwords, tokens, or message content.
+type HitHook func(context.Context, string, string, int64)
+
 // RedisCounter implements Counter with Redis.
 type RedisCounter struct {
 	Client redis.UniversalClient
@@ -70,6 +75,7 @@ type RateLimit struct {
 	Logger         *slog.Logger
 	FailClosed     bool
 	TrustedProxies []netip.Prefix
+	HitHook        HitHook
 	// KeyFunc overrides the default per-IP key. Returning an empty key skips
 	// limiting, which is useful when an identity is only available after
 	// another middleware has run.
@@ -128,6 +134,9 @@ func (rl RateLimit) Handler(next http.Handler) http.Handler {
 		w.Header().Set("X-RateLimit-Remaining", fmt.Sprintf("%d", remaining))
 
 		if int(count) > limit {
+			if rl.HitHook != nil {
+				rl.HitHook(r.Context(), key, r.URL.Path, count)
+			}
 			retryAfter := int(math.Ceil(ttl.Seconds()))
 			httpx.WriteError(w, httpx.RateLimitedError(retryAfter))
 			return

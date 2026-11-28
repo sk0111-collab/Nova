@@ -438,7 +438,21 @@ append-only`. `gofmt -l .`, both `go vet` modes, `go test ./... -count=1`,
 > `TestAdminAuditLogsAppendOnly` (T-017) still pass. `gofmt -l .`, both
 > `go vet` modes, `go test ./... -count=1`, and OpenAPI validation pass.
 
-- [ ] P11-T5 — Security events endpoint (failed-login and rate-limit counters, device-registration spikes)
+- [x] P11-T5 — Security events endpoint (failed-login and rate-limit counters, device-registration spikes)
+
+> Verification note (P11-T5): migration `0007_security_events` adds a durable
+> non-secret event table, and ADR-005 records the schema decision. Hooks on user
+> login, admin login, every fixed-window limiter, and device registration write
+> one durable row plus fixed one-hour Redis counters. `GET /admin/security/events`
+> is guarded by the explicit `security` role set and returns exact
+> `items`/`next_cursor`/`counters` keys; response rows contain no raw identifiers,
+> passwords, tokens, or private content. Integration
+> `TestSecurityEventsEndpointAndHooks` passes: both failed-login planes, a 429
+> limiter rejection, and a real device registration produce the expected kinds
+> and counters, filters work, and a support-role denial is audited.
+> `gofmt -l .`, both `go vet` modes, `go test ./... -count=1`,
+> `golangci-lint` (`0 issues`), and OpenAPI validation pass.
+
 - [ ] P11-T6 — Admin web app UI (Section 12.4)
 - [ ] P11-T7 — Test proving no admin endpoint exposes envelopes/ciphertext
 

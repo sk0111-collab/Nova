@@ -74,6 +74,10 @@ type Service struct {
 	DB       *db.DB
 	hooks    EventHook
 	sessions SessionRevoker
+
+	// RegistrationHook observes successful registrations for security spike
+	// detection. It receives only the authenticated user ID.
+	RegistrationHook func(context.Context, string)
 }
 
 // NewService constructs a device service. A nil hook discards events; the API
@@ -83,6 +87,11 @@ func NewService(database *db.DB, hook EventHook, sessions SessionRevoker) *Servi
 		hook = NoopHook{}
 	}
 	return &Service{DB: database, hooks: hook, sessions: sessions}
+}
+
+// SetRegistrationHook wires durable security telemetry for new devices.
+func (s *Service) SetRegistrationHook(hook func(context.Context, string)) {
+	s.RegistrationHook = hook
 }
 
 // Register validates and stores a new device, binds it to the current
@@ -176,6 +185,9 @@ func (s *Service) Register(ctx context.Context, userID, sessionID string, req Re
 		// The device is already committed; a failed fan-out is logged by the
 		// hook and must not roll back registration.
 		_ = err
+	}
+	if s.RegistrationHook != nil {
+		s.RegistrationHook(ctx, userID)
 	}
 	return deviceID.String(), nil
 }

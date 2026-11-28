@@ -44,8 +44,8 @@ func TestUpAndDownFilesArePaired(t *testing.T) {
 		}
 	}
 
-	if ups != 6 || downs != 6 {
-		t.Fatalf("found %d up and %d down migrations, want 6 each", ups, downs)
+	if ups != 7 || downs != 7 {
+		t.Fatalf("found %d up and %d down migrations, want 7 each", ups, downs)
 	}
 }
 

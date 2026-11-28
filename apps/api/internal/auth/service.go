@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -37,6 +38,10 @@ type Service struct {
 	Config *config.Config
 	Logger *slog.Logger
 
+	// FailedLoginHook observes rejected password attempts with the client IP
+	// and submitted identifier. The security service hashes the identifier.
+	FailedLoginHook func(context.Context, string, string)
+
 	webAuthn    *webauthn.WebAuthn
 	webAuthnErr error
 }
@@ -48,6 +53,11 @@ func NewService(database *db.DB, cache redis.UniversalClient, cfg *config.Config
 		DB: database, Redis: cache, Config: cfg, Logger: logger,
 		webAuthn: wa, webAuthnErr: err,
 	}
+}
+
+// SetFailedLoginHook wires durable security telemetry for rejected logins.
+func (s *Service) SetFailedLoginHook(hook func(context.Context, string, string)) {
+	s.FailedLoginHook = hook
 }
 
 // TokenResult is a freshly generated opaque token and its SHA-256 digest.

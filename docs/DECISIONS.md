@@ -54,3 +54,19 @@ and the Android emulator boot was verified instead.
 Android emulator boot plus the shared mobile Jest/typecheck/lint gates as sufficient
 to complete P6-T1 in this environment. The iOS boot check must be run on a macOS host
 with Xcode before the P6 DoD (web ↔ iOS ↔ Android messaging) can be claimed complete.
+
+## ADR-005 — Durable `security_events` table (P11-T5, approved by human)
+
+**Context.** Section 8.11 requires `GET /admin/security/events` to report failed
+logins, rate-limit hits, and device-registration spikes "from Redis counters +
+DB", but defines no durable security-event schema. Section 9.4 already requires
+fixed-window Redis counters for the underlying limits.
+
+**Decision.** Keep the existing rate-limit buckets and add a `security_events`
+table (migration `0007`) for non-secret durable rows: event kind, IP, hashed
+identifier, optional user ID, scope, small JSON detail, and timestamp. Redis
+adds parallel fixed one-hour counters for global and scoped failed logins,
+rate-limit hits, and device registrations. Raw identifiers, passwords, tokens,
+private message content, and device IDs are never stored or returned. The admin
+endpoint returns durable rows plus live counters and is guarded by the
+`security` role set.
