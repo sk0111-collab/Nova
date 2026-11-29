@@ -1,0 +1,36 @@
+groups:
+  - name: nova-observability
+    rules:
+      - alert: NovaHighHTTPErrorRate
+        expr: |
+          sum(rate(nova_http_requests_total{status=~"5.."}[5m]))
+          / clamp_min(sum(rate(nova_http_requests_total[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: Nova API HTTP 5xx rate is above 5%
+
+      - alert: NovaOutboxLag
+        expr: nova_outbox_pending_lag_seconds > 60
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: Oldest unpublished Nova outbox event is older than 60 seconds
+
+      - alert: NovaDatabaseDown
+        expr: nova_db_up == 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: Nova API cannot reach PostgreSQL
+
+      - alert: NovaWebSocketCapacity
+        expr: nova_websocket_connections > 10000
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: Nova WebSocket connections exceeded the 10k design target

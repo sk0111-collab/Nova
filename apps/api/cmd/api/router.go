@@ -15,6 +15,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/httpx"
 	"github.com/nova/nova/apps/api/internal/middleware"
+	"github.com/nova/nova/apps/api/internal/observability"
 )
 
 // healthChecker is implemented by the Postgres pool and the Redis client.
@@ -93,6 +94,7 @@ func routeMatches(pattern, actual string) bool {
 // routerHooks carries security telemetry observers into every limiter.
 type routerHooks struct {
 	RateLimitHit middleware.HitHook
+	Metrics      *observability.Metrics
 }
 
 // newRouter builds the HTTP handler without security telemetry. Tests use this
@@ -122,6 +124,7 @@ func newRouterWithSecurity(cfg *config.Config, database, cache healthChecker, li
 	router := chi.NewRouter()
 
 	router.Use(middleware.RequestID)
+	router.Use(middleware.Metrics(hooks.Metrics))
 	router.Use(middleware.Recover(logger))
 	router.Use(middleware.AccessLog(logger))
 	router.Use(middleware.CORS{AllowedOrigins: []string{cfg.WebOrigin, cfg.AdminOrigin}}.Handler)

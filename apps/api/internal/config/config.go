@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -50,6 +51,16 @@ const (
 	PushProviderWebPush = "webpush"
 )
 
+// OpenTelemetry trace exporter names accepted by NOVA_OTEL_TRACES_EXPORTER.
+const (
+	TraceExporterNone     = "none"
+	TraceExporterStdout   = "stdout"
+	TraceExporterOTLPHTTP = "otlphttp"
+)
+
+// DefaultMetricsAddr is the dedicated internal listener for /metrics.
+const DefaultMetricsAddr = ":9090"
+
 // Push holds outbound push-provider settings. Providers stay disabled unless
 // their complete credential set is present; the default is the log-only stub.
 type Push struct {
@@ -91,6 +102,9 @@ type Config struct {
 	WebAuthnRPName string
 	CryptoEngine   string
 	Push           Push
+	MetricsAddr    string
+	OTelExporter   string
+	OTelEndpoint   string
 
 	// TrustedProxies are the CIDRs allowed to set client-IP forwarding headers.
 	TrustedProxies []netip.Prefix
@@ -124,6 +138,9 @@ func Parse(getenv func(string) string) (*Config, error) {
 		WebAuthnRPID:   strings.TrimSpace(getenv("NOVA_WEBAUTHN_RP_ID")),
 		WebAuthnRPName: strings.TrimSpace(getenv("NOVA_WEBAUTHN_RP_NAME")),
 		CryptoEngine:   strings.TrimSpace(getenv("NOVA_CRYPTO_ENGINE")),
+		MetricsAddr:    strings.TrimSpace(getenv("NOVA_METRICS_ADDR")),
+		OTelExporter:   strings.TrimSpace(getenv("NOVA_OTEL_TRACES_EXPORTER")),
+		OTelEndpoint:   strings.TrimSpace(getenv("NOVA_OTEL_EXPORTER_OTLP_ENDPOINT")),
 		Push: Push{
 			Provider:        strings.TrimSpace(getenv("NOVA_PUSH_PROVIDER")),
 			FCMEndpoint:     strings.TrimSpace(getenv("NOVA_PUSH_FCM_ENDPOINT")),
@@ -143,6 +160,33 @@ func Parse(getenv func(string) string) (*Config, error) {
 		errs = append(errs, err)
 	}
 	cfg.TrustedProxies = trustedProxies
+
+	if cfg.MetricsAddr == "" {
+		cfg.MetricsAddr = DefaultMetricsAddr
+	} else if _, _, err := net.SplitHostPort(cfg.MetricsAddr); err != nil {
+		errs = append(errs, fmt.Errorf("NOVA_METRICS_ADDR must be host:port: %w", err))
+	}
+
+	if cfg.OTelExporter == "" {
+		cfg.OTelExporter = TraceExporterNone
+	}
+	switch cfg.OTelExporter {
+	case TraceExporterNone, TraceExporterStdout:
+	case TraceExporterOTLPHTTP:
+		if cfg.OTelEndpoint == "" {
+			errs = append(errs, errors.New("NOVA_OTEL_EXPORTER_OTLP_ENDPOINT is required for NOVA_OTEL_TRACES_EXPORTER=otlphttp"))
+		} else {
+			parsed, err := url.Parse(cfg.OTelEndpoint)
+			if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+				errs = append(errs, errors.New("NOVA_OTEL_EXPORTER_OTLP_ENDPOINT must be an absolute URL"))
+			} else if cfg.IsProduction() && parsed.Scheme != "https" {
+				errs = append(errs, errors.New("NOVA_OTEL_EXPORTER_OTLP_ENDPOINT must use https in production"))
+			}
+		}
+	default:
+		errs = append(errs, fmt.Errorf("NOVA_OTEL_TRACES_EXPORTER must be one of %q, %q, %q",
+			TraceExporterNone, TraceExporterStdout, TraceExporterOTLPHTTP))
+	}
 
 	for _, required := range []struct {
 		name  string

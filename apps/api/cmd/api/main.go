@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/nova/nova/apps/api/internal/admin"
 	"github.com/nova/nova/apps/api/internal/auth"
@@ -25,6 +26,7 @@ import (
 	"github.com/nova/nova/apps/api/internal/middleware"
 	"github.com/nova/nova/apps/api/internal/moderation"
 	"github.com/nova/nova/apps/api/internal/notifications"
+	"github.com/nova/nova/apps/api/internal/observability"
 	"github.com/nova/nova/apps/api/internal/platform"
 	"github.com/nova/nova/apps/api/internal/realtime"
 	"github.com/nova/nova/apps/api/internal/search"
@@ -43,7 +45,7 @@ func main() {
 }
 
 func run() error {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := slog.New(observability.NewJSONLogHandler(os.Stdout))
 	slog.SetDefault(logger)
 
 	cfg, err := config.Load()
@@ -53,6 +55,23 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	tracerProvider, err := observability.SetupTracing(ctx, observability.TraceConfig{
+		Exporter:    cfg.OTelExporter,
+		Endpoint:    cfg.OTelEndpoint,
+		ServiceName: "nova-api",
+		Env:         cfg.Env,
+	})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := observability.ShutdownTracing(shutdownCtx, tracerProvider); err != nil {
+			logger.Error("trace shutdown failed", "error", err)
+		}
+	}()
 
 	database, err := db.New(ctx, cfg.DBURL)
 	if err != nil {
@@ -66,6 +85,9 @@ func run() error {
 	}
 	rdb := redis.NewClient(redisOptions)
 	defer func() { _ = rdb.Close() }()
+
+	metrics := observability.NewMetrics(database)
+	metricsServer := metrics.Server(cfg.MetricsAddr)
 
 	identity := auth.NewService(database, rdb, cfg, logger)
 	adminService := admin.NewService(database, rdb, cfg)
@@ -85,6 +107,7 @@ func run() error {
 	deviceService := devices.NewService(database, deviceEvents, identity)
 	deviceService.SetRegistrationHook(securityService.RecordDeviceRegistration)
 	realtimeServer := realtime.NewServer(database, rdb, logger, []string{cfg.WebOrigin, cfg.AdminOrigin})
+	realtimeServer.SetMetrics(metrics)
 	keyService := keys.NewService(database)
 	// A device whose one-time prekeys run low is notified over its own socket.
 	keyService.SetPreKeyHook(realtimeServer)
@@ -114,8 +137,12 @@ func run() error {
 	searchService := search.NewService(database)
 	searchRoutes := search.NewHandler(searchService, identity.RequireAuth)
 	inbox := notifications.NewInboxHandler(pushService, identity.RequireAuth)
+	rateLimitHit := func(ctx context.Context, key, path string, count int64) {
+		metrics.ObserveRateLimitHit()
+		securityService.RecordRateLimitHit(ctx, key, path, count)
+	}
 	router := newRouterWithSecurity(cfg, database, redisPinger{client: rdb}, middleware.RedisCounter{Client: rdb}, logger,
-		routerHooks{RateLimitHit: securityService.RecordRateLimitHit},
+		routerHooks{RateLimitHit: rateLimitHit, Metrics: metrics},
 		auth.NewHandler(identity), users.NewHandler(profiles, identity.RequireAuth, posts.RegisterUserPosts),
 		devices.NewHandler(deviceService, identity.RequireAuth),
 		keys.NewHandler(keyService, identity.RequireAuth),
@@ -136,20 +163,27 @@ func run() error {
 		inbox,
 		admin.NewHandler(adminService),
 		moderation.NewHandler(reportService, identity.RequireAuth))
+	tracedRouter := otelhttp.NewHandler(router, "nova-api", otelhttp.WithTracerProvider(tracerProvider))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           router,
+		Handler:           tracedRouter,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
 
-	serveErr := make(chan error, 1)
+	serveErr := make(chan error, 2)
 	go func() {
 		logger.Info("api listening", "addr", cfg.HTTPAddr, "env", cfg.Env)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serveErr <- err
+			serveErr <- fmt.Errorf("api listener: %w", err)
+		}
+	}()
+	go func() {
+		logger.Info("metrics listening", "addr", cfg.MetricsAddr, "path", "/metrics")
+		if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- fmt.Errorf("metrics listener: %w", err)
 		}
 	}()
 
@@ -164,6 +198,9 @@ func run() error {
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("graceful shutdown: %w", err)
+	}
+	if err := metricsServer.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("metrics graceful shutdown: %w", err)
 	}
 	return nil
 }

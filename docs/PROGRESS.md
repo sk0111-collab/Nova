@@ -538,7 +538,36 @@ web 50, mobile 86, crypto 11), plus detached-server admin Playwright
 
 ## P13 — Hardening, observability, deployment
 
-- [ ] P13-T1 — Observability: Prometheus metrics (`/metrics` on separate internal port), OpenTelemetry tracing, structured logs; Grafana dashboard JSON
+- [x] P13-T1 — Observability: Prometheus metrics (`/metrics` on separate internal port), OpenTelemetry tracing, structured logs; Grafana dashboard JSON
+
+> Verification note (P13-T1): metrics are served by a dedicated internal
+> listener (`NOVA_METRICS_ADDR`, default `:9090`) with a private Prometheus
+> registry; the public API origin has no `/metrics` route. With the built API
+> detached against local Postgres/Redis and `curl.exe --noproxy '*'`, the
+> public `/healthz` returned `200 {"status":"ok"}`,
+> `http://127.0.0.1:9090/metrics` returned `METRICS_STATUS=200`, and
+> `http://127.0.0.1:8080/metrics` returned `API_METRICS_STATUS=404`.
+> The healthy scrape showed `nova_db_up 1`, `nova_outbox_pending 0`,
+> `nova_outbox_pending_lag_seconds 0`, `nova_http_requests_total{method="GET",route="/healthz",status="200"} 2`,
+> `nova_http_request_duration_seconds_count{method="GET",route="/healthz"} 2`,
+> `nova_websocket_connections 0`, `nova_websocket_events_total 0`, and
+> `nova_rate_limit_hits_total 0`. An earlier scrape made during startup
+> reported `nova_db_up 0`; the subsequent scrape after pool warm-up reported 1.
+> Route labels come from matched chi patterns (`unmatched` otherwise), and
+> `TestMetricsMiddlewareUsesRoutePatternNotRawPath` proves raw IDs, token query
+> strings, and private data never enter labels. `docs/OBSERVABILITY.md` documents
+> the local check; `deploy/grafana/nova-dashboard.json` and
+> `deploy/prometheus/alerts.yml` cover HTTP errors/latency, WebSocket count,
+> outbox lag, DB health, and rate-limit hits. W3C trace propagation and the
+> trace-aware JSON `slog` handler are wired into both API and worker; exporters
+> are pinned to `none|stdout|otlphttp` with HTTPS required for OTLP in
+> production. Exact dependency versions are pinned in `apps/api/go.mod`. Final
+> gates: `gofmt -l .` empty, `go vet ./...` and `go vet -tags=integration ./...`
+> clean, `go test ./... -count=1` pass, `make openapi-check` pass,
+> `golangci-lint run --concurrency=1 --timeout=30m ./...` reported `0 issues`,
+> and `pnpm lint`, `pnpm typecheck`, and `pnpm test` (web 50, mobile 86, admin
+> 2, crypto 11) pass.
+
 - [ ] P13-T2 — Load tests with k6: 10k concurrent WS, message burst, feed reads; record results in `docs/LOAD_TEST.md`
 - [ ] P13-T3 — Security tests in CI: Semgrep, Trivy, `govulncheck`, `pnpm audit`, OWASP ZAP baseline against staging stack
 - [ ] P13-T4 — Dockerfiles (multi-stage, non-root user), Kustomize manifests (`deploy/k8s`), Terraform skeleton (`deploy/terraform`)

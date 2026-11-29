@@ -256,3 +256,44 @@ func TestParseAllowsConfiguredPushProviders(t *testing.T) {
 		}
 	}
 }
+
+func TestParseObservabilityDefaults(t *testing.T) {
+	cfg, err := parseEnv(validEnv())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.MetricsAddr != DefaultMetricsAddr {
+		t.Fatalf("metrics addr = %q, want %q", cfg.MetricsAddr, DefaultMetricsAddr)
+	}
+	if cfg.OTelExporter != TraceExporterNone {
+		t.Fatalf("trace exporter = %q, want %q", cfg.OTelExporter, TraceExporterNone)
+	}
+}
+
+func TestParseRejectsInvalidObservabilityConfig(t *testing.T) {
+	cases := []struct {
+		name    string
+		changes map[string]string
+		want    string
+	}{
+		{"metrics addr", map[string]string{"NOVA_METRICS_ADDR": "9090"}, "NOVA_METRICS_ADDR must be host:port"},
+		{"trace exporter", map[string]string{"NOVA_OTEL_TRACES_EXPORTER": "jaeger"}, "NOVA_OTEL_TRACES_EXPORTER must be one of"},
+		{"otlp endpoint missing", map[string]string{"NOVA_OTEL_TRACES_EXPORTER": "otlphttp"}, "NOVA_OTEL_EXPORTER_OTLP_ENDPOINT is required"},
+		{"otlp endpoint relative", map[string]string{
+			"NOVA_OTEL_TRACES_EXPORTER":        "otlphttp",
+			"NOVA_OTEL_EXPORTER_OTLP_ENDPOINT": "collector:4318",
+		}, "NOVA_OTEL_EXPORTER_OTLP_ENDPOINT must be an absolute URL"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := validEnv()
+			for key, value := range tc.changes {
+				env[key] = value
+			}
+			_, err := parseEnv(env)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

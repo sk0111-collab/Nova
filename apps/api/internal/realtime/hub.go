@@ -24,6 +24,13 @@ const (
 // so the client reconnects and drains from the database (Section 10.4).
 const sendBuffer = 256
 
+// Metrics receives WebSocket lifecycle events without exposing device IDs.
+type Metrics interface {
+	Connected()
+	Disconnected()
+	Replaced()
+}
+
 // Server satisfies the messaging and keys hooks for immediate realtime
 // delivery.
 var (
@@ -75,6 +82,7 @@ type Server struct {
 	Redis   *redis.Client
 	Logger  *slog.Logger
 	Origins []string
+	Metrics Metrics
 
 	// pubsub is this node's subscription to dev:* channels. It is installed by
 	// Start and released by Stop (Section 10.4 cross-node fan-out).
@@ -91,6 +99,11 @@ func NewServer(database *db.DB, redisClient *redis.Client, logger *slog.Logger, 
 	return &Server{DB: database, Redis: redisClient, Logger: logger, Origins: origins, conns: make(map[string]*connection)}
 }
 
+// SetMetrics installs the optional P13-T1 WebSocket gauge and event counter.
+func (s *Server) SetMetrics(metrics Metrics) {
+	s.Metrics = metrics
+}
+
 // register installs a connection for a device and returns the connection it
 // replaced, if any. The replaced socket must be closed with 4001.
 func (s *Server) register(c *connection) *connection {
@@ -98,6 +111,12 @@ func (s *Server) register(c *connection) *connection {
 	defer s.mu.Unlock()
 	old := s.conns[c.deviceID]
 	s.conns[c.deviceID] = c
+	if s.Metrics != nil {
+		s.Metrics.Connected()
+		if old != nil {
+			s.Metrics.Replaced()
+		}
+	}
 	return old
 }
 
@@ -108,6 +127,9 @@ func (s *Server) unregister(c *connection) {
 	defer s.mu.Unlock()
 	if s.conns[c.deviceID] == c {
 		delete(s.conns, c.deviceID)
+		if s.Metrics != nil {
+			s.Metrics.Disconnected()
+		}
 	}
 }
 

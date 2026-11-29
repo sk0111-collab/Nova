@@ -13,10 +13,12 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel/codes"
 
 	"github.com/nova/nova/apps/api/internal/config"
 	"github.com/nova/nova/apps/api/internal/db"
 	"github.com/nova/nova/apps/api/internal/jobs"
+	"github.com/nova/nova/apps/api/internal/observability"
 	"github.com/nova/nova/apps/api/internal/platform"
 )
 
@@ -39,7 +41,7 @@ func main() {
 }
 
 func run() error {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := slog.New(observability.NewJSONLogHandler(os.Stdout))
 	slog.SetDefault(logger)
 
 	cfg, err := config.Load()
@@ -49,6 +51,24 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	tracerProvider, err := observability.SetupTracing(ctx, observability.TraceConfig{
+		Exporter:    cfg.OTelExporter,
+		Endpoint:    cfg.OTelEndpoint,
+		ServiceName: "nova-worker",
+		Env:         cfg.Env,
+	})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := observability.ShutdownTracing(shutdownCtx, tracerProvider); err != nil {
+			logger.Error("trace shutdown failed", "error", err)
+		}
+	}()
+	tracer := tracerProvider.Tracer("nova-worker")
 
 	database, err := db.New(ctx, cfg.DBURL)
 	if err != nil {
@@ -154,9 +174,14 @@ func run() error {
 					continue
 				}
 				lastRun[j.name] = now
-				if err := j.run(ctx); err != nil {
-					logger.Error("job failed", "job", j.name, "error", err)
+				spanCtx, span := tracer.Start(ctx, "worker."+j.name)
+				err := j.run(spanCtx)
+				if err != nil {
+					span.RecordError(err)
+					span.SetStatus(codes.Error, err.Error())
+					logger.ErrorContext(spanCtx, "job failed", "job", j.name, "error", err)
 				}
+				span.End()
 			}
 		}
 	}
