@@ -569,7 +569,32 @@ web 50, mobile 86, crypto 11), plus detached-server admin Playwright
 > 2, crypto 11) pass.
 
 - [ ] P13-T2 — Load tests with k6: 10k concurrent WS, message burst, feed reads; record results in `docs/LOAD_TEST.md`
-- [ ] P13-T3 — Security tests in CI: Semgrep, Trivy, `govulncheck`, `pnpm audit`, OWASP ZAP baseline against staging stack
+- [x] P13-T3 — Security tests in CI: Semgrep, Trivy, `govulncheck`, `pnpm audit`, OWASP ZAP baseline against staging stack
+
+> Verification note (P13-T3): `.github/workflows/ci.yml` now runs five
+> independent jobs — `pnpm-audit`, `govulncheck`, `semgrep`, `trivy`, and
+> `zap-baseline` — pinned to pnpm 12.16.1, govulncheck v1.1.4,
+> `semgrep/semgrep:1.189.0`, Trivy v0.77.0, and
+> `ghcr.io/zaproxy/zaproxy:2.17.1`. The ZAP job starts only
+> `postgres redis minio mailpit`, runs `minio-init`, applies migrations, builds
+> and starts the API with staging config plus ephemeral `openssl rand` secrets,
+> builds and starts the web app on `:3000`, waits for both health endpoints, and
+> uploads HTML/JSON reports with `-I` so only FAIL-level alerts break the build.
+> Local gate results: `pnpm audit --audit-level high` exited 0 with
+> `7 vulnerabilities found / Severity: 1 low | 6 moderate`, all dev-only and
+> triaged in `docs/SECURITY_CI.md`; `govulncheck` (v1.1.4, offline DB) reported
+> `No vulnerabilities found.` after bumping OTel to v1.47.0, otelhttp to
+> v0.70.0, gRPC to v1.83.2, and moby/go-archive to v0.3.3; a scoped `trivy fs`
+> over `apps/api` reported 0 fixable HIGH/CRITICAL dependencies, 0 secrets, and
+> 0 Dockerfile misconfigurations. `.trivy.yaml` uses the v0.77
+> `vulnerability.ignore-unfixed` key, so CVE-2026-41567 and CVE-2026-42306
+> (Docker client, testcontainers-only) stay documented instead of failing the
+> build. Final Go gates all exited 0: `gofmt -l .` empty, `go build ./...`,
+> `go vet ./...`, `go vet -tags=integration ./...`, `go test ./... -count=1`,
+> `go mod tidy`, and `make openapi-check` (`openapi/openapi.yaml is valid`).
+> Semgrep and ZAP could not run on this host because image pulls from their
+> registries time out; both run unchanged in CI and the exact local commands plus
+> every accepted finding are recorded in `docs/SECURITY_CI.md`.
 - [ ] P13-T4 — Dockerfiles (multi-stage, non-root user), Kustomize manifests (`deploy/k8s`), Terraform skeleton (`deploy/terraform`)
 - [ ] P13-T5 — Backup/restore runbook and a tested restore drill; incident-response doc
 - [ ] P13-T6 — Legal pages stubs (privacy policy, terms), data export + account deletion flows verified

@@ -1,0 +1,29 @@
+# Trivy configuration for the P13-T3 filesystem scan. See docs/SECURITY_CI.md.
+#
+# Only HIGH and CRITICAL findings fail the build. MEDIUM/LOW findings are listed
+# in docs/SECURITY_CI.md with an explicit triage decision so they stay visible
+# without blocking merges on advisory-only issues.
+scan:
+  scanners:
+    - vuln
+    - secret
+    - misconfig
+  skip-dirs:
+    - '**/node_modules'
+    - '**/.next'
+    - '**/test-results'
+    - '**/playwright-report'
+    - '**/coverage'
+    - data
+    - apps/mobile/android
+    - apps/mobile/ios
+severity:
+  - HIGH
+  - CRITICAL
+vulnerability:
+  # Trivy v0.77 nests this under "vulnerability"; a top-level key is silently
+  # ignored. Unfixed advisories are tracked in docs/SECURITY_CI.md instead of
+  # failing every build until an upstream release exists.
+  ignore-unfixed: true
+exit-code: 1
+format: table

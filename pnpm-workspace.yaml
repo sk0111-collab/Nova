@@ -3,6 +3,8 @@ packages:
   - packages/*
 allowBuilds:
   '@parcel/watcher': true
+overrides:
+  cross-spawn: 7.1.1
 minimumReleaseAgeExclude:
   - '@testing-library/jest-dom@8.0.0'
   - '@tanstack/query-core@5.108.2'

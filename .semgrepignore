@@ -1,0 +1,14 @@
+# Paths excluded from the P13-T3 Semgrep scan. Dependencies and build output
+# are third-party code; generated mobile projects are not maintained by hand.
+node_modules/
+**/node_modules/
+.next/
+**/.next/
+test-results/
+**/test-results/
+playwright-report/
+**/playwright-report/
+coverage/
+data/
+apps/mobile/android/
+apps/mobile/ios/
