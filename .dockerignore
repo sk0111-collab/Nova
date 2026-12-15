@@ -1,0 +1,16 @@
+# Docker build context for the web and admin images (repository root).
+.git
+.github
+**/node_modules
+**/.next
+**/test-results
+**/playwright-report
+**/coverage
+apps/mobile/android
+apps/mobile/ios
+data
+deploy
+docs
+*.log
+semgrep.sarif
+trivy-report.*

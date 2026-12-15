@@ -1,0 +1,6 @@
+# Build context for the API image (apps/api).
+.git
+*.log
+coverage.out
+nova-api
+nova-worker

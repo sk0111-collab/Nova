@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: nova-api
+  labels:
+    app.kubernetes.io/name: nova-api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: nova-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

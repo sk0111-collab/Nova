@@ -1,0 +1,30 @@
+# Example variables. Copy to terraform.tfvars (gitignored) and fill in values.
+#
+# Never commit a real tfvars file or a real database password. For automation,
+# pass secrets through TF_VAR_db_password / TF_VAR_redis_auth_token from your
+# secret manager.
+
+aws_region = "us-east-1"
+name_prefix = "nova"
+
+vpc_id             = "vpc-0123456789abcdef0"
+private_subnet_ids = ["subnet-0123456789abcdef0", "subnet-0fedcba9876543210"]
+
+app_security_group_ids = ["sg-0123456789abcdef0"]
+
+db_username = "nova"
+# db_password = "set via TF_VAR_db_password"
+
+db_instance_class      = "db.t4g.medium"
+db_allocated_storage   = 20
+db_backup_retention_days = 7
+redis_node_type        = "cache.t4g.small"
+
+private_bucket_name = "nova-private-example"
+public_bucket_name  = "nova-public-example"
+
+web_origins = ["https://nova.example", "https://admin.nova.example"]
+
+tags = {
+  Environment = "staging"
+}

@@ -1,0 +1,30 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+labels:
+  - pairs:
+      app.kubernetes.io/environment: production
+    includeSelectors: false
+images:
+  - name: ghcr.io/nova/nova-api
+    newTag: "0.1.0"
+  - name: ghcr.io/nova/nova-web
+    newTag: "0.1.0"
+  - name: ghcr.io/nova/nova-admin
+    newTag: "0.1.0"
+patches:
+  - target:
+      kind: Deployment
+      name: nova-api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+  - target:
+      kind: Deployment
+      name: nova-web
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3

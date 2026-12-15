@@ -40,6 +40,16 @@ semgrep.sarif
 trivy-report.*
 deploy/zap/reports/
 
+# Terraform (P13-T4)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+
 # Editor / OS
 .DS_Store
 Thumbs.db

@@ -1,0 +1,58 @@
+# One-shot migration runner. Apply it before rolling out a new API image, then
+# delete it so the next release can create a fresh Job (Jobs are immutable):
+#   kubectl -n nova delete job nova-migrate --ignore-not-found
+#   kubectl apply -k deploy/k8s/overlays/production
+#
+# It uses the same image and environment as the API, so migrations always run
+# with the schema that the matching binary expects.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nova-migrate
+  labels:
+    app.kubernetes.io/name: nova-migrate
+    app.kubernetes.io/component: migrate
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nova-migrate
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: ghcr.io/nova/nova-api:latest
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/local/bin/migrate", "up"]
+          envFrom:
+            - configMapRef:
+                name: nova-config
+            - secretRef:
+                name: nova-secrets
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
