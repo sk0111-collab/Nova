@@ -617,7 +617,9 @@ web 50, mobile 86, crypto 11), plus detached-server admin Playwright
 > was run; the Terraform skeleton is validate-only on this host and the k8s
 > secret manifest is a documented placeholder because real secrets must come from
 > the operator/secret manager.
-- [ ] P13-T5 â€” Backup/restore runbook and a tested restore drill; incident-response doc
+- [x] P13-T5 — Backup/restore runbook and a tested restore drill; incident-response doc
+
+> Verification note (P13-T5): Added `docs/BACKUP_RESTORE.md` (scope/RPO-RTO, RDS/pg_dump/Redis/S3 backup procedures, restore/verification/cutover steps, migration safety) and `docs/INCIDENT_RESPONSE.md` (severity model, roles, first-15-min checklist, containment playbooks, comms, evidence, closure). Performed a real local logical restore drill on 2026-12-16 against the compose `postgres:16` container (`nova-postgres-1`, healthy): source `schema_migrations` was `7|f`; inserted/read back marker row `p13t5_restore_drill(id=1,note=restore-drill-marker)`; `pg_dump` (`--format=plain --no-owner --no-privileges`) exited 0 producing `78,697,146` bytes (`C:\Users\user\AppData\Local\Temp\opencode\nova-restore-drill-20261216-210954\nova-20261216-210954.sql`); created fresh `nova_restore_drill` DB; restored with `ON_ERROR_STOP=1` exit 0; verified `to_regclass(public.schema_migrations)=t`, marker row present, `users=0` (empty local DB). Limitation: local compose logical drill only, not a managed RDS snapshot/PITR drill; run the RDS drill in staging before production launch. Backup automation is defined in `deploy/terraform` (RDS backups, versioned/encrypted S3) but not applied to a live managed environment on this host.
 - [ ] P13-T6 â€” Legal pages stubs (privacy policy, terms), data export + account deletion flows verified
 
 **DoD P13:** Section 17 launch checklist fully satisfied or each gap explicitly accepted by the human.
