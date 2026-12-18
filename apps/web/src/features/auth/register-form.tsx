@@ -56,9 +56,15 @@ export function RegisterForm() {
       title="Create your account"
       subtitle="End-to-end encrypted messaging starts here."
       footer={
-        <>
-          Already have an account? <Link href="/login">Sign in</Link>
-        </>
+        <div style={{ display: 'grid', gap: 8 }}>
+          <span>
+            Already have an account? <Link href="/login">Sign in</Link>
+          </span>
+          <span style={{ fontSize: 13 }}>
+            By creating an account you agree to the <Link href="/terms">Terms</Link> and{' '}
+            <Link href="/privacy">Privacy Policy</Link>.
+          </span>
+        </div>
       }
     >
       <form onSubmit={onSubmit} noValidate>

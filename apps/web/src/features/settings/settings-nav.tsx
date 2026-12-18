@@ -18,6 +18,7 @@ export function SettingsNav() {
     <nav className="settings-nav" aria-label="Settings sections">
       <Link href="/app/settings/security">Security</Link>
       <Link href="/app/settings/devices">Devices &amp; sessions</Link>
+      <Link href="/app/settings/account">Account &amp; data</Link>
       <Link href="/app/chats">Back to chats</Link>
       <button className="btn btn-secondary" type="button" onClick={() => void onSignOut()}>
         Sign out

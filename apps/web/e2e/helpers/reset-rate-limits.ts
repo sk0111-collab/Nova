@@ -66,6 +66,8 @@ async function warmAppRoutes(): Promise<void> {
   const paths = [
     '/login',
     '/register',
+    '/privacy',
+    '/terms',
     '/app/chats',
     '/app/chats/new',
     '/app/chats/00000000-0000-0000-0000-000000000000',
@@ -73,6 +75,7 @@ async function warmAppRoutes(): Promise<void> {
     '/app/settings',
     '/app/settings/security',
     '/app/settings/devices',
+    '/app/settings/account',
     '/app/feed',
     '/app/explore',
     '/app/create',

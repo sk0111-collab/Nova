@@ -1045,3 +1045,57 @@ button {
 .notification-item .social-badge {
   margin-left: var(--space-2);
 }
+.legal-page {
+  min-height: 100dvh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: var(--space-6) var(--space-4);
+}
+
+.legal-card {
+  width: min(860px, 100%);
+}
+
+.legal-eyebrow {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin: 0 0 var(--space-2);
+}
+
+.legal-section {
+  margin-top: var(--space-5);
+}
+
+.legal-section h2 {
+  margin-bottom: var(--space-2);
+}
+
+.legal-section p,
+.legal-footer {
+  color: var(--muted);
+}
+
+.legal-footer {
+  margin-top: var(--space-6);
+}
+
+.btn-danger {
+  background: #b42318;
+  color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.danger-card {
+  border-color: rgba(180, 35, 24, 0.35);
+}
+
+.settings-nav {
+  flex-wrap: wrap;
+}

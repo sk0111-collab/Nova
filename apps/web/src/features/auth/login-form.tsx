@@ -3,7 +3,7 @@
 import { isLoginSuccess } from '@nova/api-client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '@/lib/api/client';
 import { getPasskey, webAuthnAvailable } from '@/features/settings/webauthn';
 import { AuthCard, FieldError } from './auth-ui';
@@ -20,6 +20,11 @@ export function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState(false);
+
+  useEffect(() => {
+    setDeleted(new URLSearchParams(window.location.search).get('deleted') === '1');
+  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -120,10 +125,20 @@ export function LoginForm() {
       subtitle="Sign in to your encrypted conversations."
       footer={
         <>
-          New to Nova? <Link href="/register">Create an account</Link>
+          <div>
+            New to Nova? <Link href="/register">Create an account</Link>
+          </div>
+          <div style={{ marginTop: 'var(--space-2)', fontSize: 13 }}>
+            <Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link>
+          </div>
         </>
       }
     >
+      {deleted ? (
+        <p className="settings-status" role="status">
+          Your account deletion request was accepted.
+        </p>
+      ) : null}
       <form onSubmit={onSubmit} noValidate>
         <div className="field">
           <label htmlFor="identifier">Email or username</label>

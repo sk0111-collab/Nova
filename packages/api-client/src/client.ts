@@ -305,6 +305,14 @@ export class ApiClient {
     });
   }
 
+  async deleteMe(password: string): Promise<void> {
+    await this.request<undefined>('/users/me', {
+      method: 'DELETE',
+      auth: true,
+      body: { password },
+    });
+  }
+
   profileByUsername(username: string): Promise<FullPublicProfile | PublicProfile> {
     return this.request(`/users/by-username/${encodeURIComponent(username)}`, { auth: true });
   }

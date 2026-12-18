@@ -595,6 +595,7 @@ web 50, mobile 86, crypto 11), plus detached-server admin Playwright
 > Semgrep and ZAP could not run on this host because image pulls from their
 > registries time out; both run unchanged in CI and the exact local commands plus
 > every accepted finding are recorded in `docs/SECURITY_CI.md`.
+
 - [x] P13-T4 — Dockerfiles (multi-stage, non-root user), Kustomize manifests (`deploy/k8s`), Terraform skeleton (`deploy/terraform`) for managed Postgres/Redis/S3
 
 > Verification note (P13-T4): Added multi-stage, non-root Dockerfiles for the
@@ -611,15 +612,47 @@ web 50, mobile 86, crypto 11), plus detached-server admin Playwright
 > lines). `deploy/terraform` adds an AWS skeleton for RDS Postgres 16,
 > ElastiCache Redis 7.1, and private/public S3 buckets with sensitive
 > inputs/outputs and an example tfvars file. `terraform fmt -check -recursive
-> -diff` exited 0, `terraform init -backend=false` exited 0 with
+-diff` exited 0, `terraform init -backend=false` exited 0 with
 > `hashicorp/aws v6.75.0` (lock committed), and `terraform validate`
 > reported `Success! The configuration is valid.` No live cluster/cloud apply
 > was run; the Terraform skeleton is validate-only on this host and the k8s
 > secret manifest is a documented placeholder because real secrets must come from
 > the operator/secret manager.
+
 - [x] P13-T5 — Backup/restore runbook and a tested restore drill; incident-response doc
 
 > Verification note (P13-T5): Added `docs/BACKUP_RESTORE.md` (scope/RPO-RTO, RDS/pg_dump/Redis/S3 backup procedures, restore/verification/cutover steps, migration safety) and `docs/INCIDENT_RESPONSE.md` (severity model, roles, first-15-min checklist, containment playbooks, comms, evidence, closure). Performed a real local logical restore drill on 2026-12-16 against the compose `postgres:16` container (`nova-postgres-1`, healthy): source `schema_migrations` was `7|f`; inserted/read back marker row `p13t5_restore_drill(id=1,note=restore-drill-marker)`; `pg_dump` (`--format=plain --no-owner --no-privileges`) exited 0 producing `78,697,146` bytes (`C:\Users\user\AppData\Local\Temp\opencode\nova-restore-drill-20261216-210954\nova-20261216-210954.sql`); created fresh `nova_restore_drill` DB; restored with `ON_ERROR_STOP=1` exit 0; verified `to_regclass(public.schema_migrations)=t`, marker row present, `users=0` (empty local DB). Limitation: local compose logical drill only, not a managed RDS snapshot/PITR drill; run the RDS drill in staging before production launch. Backup automation is defined in `deploy/terraform` (RDS backups, versioned/encrypted S3) but not applied to a live managed environment on this host.
-- [ ] P13-T6 â€” Legal pages stubs (privacy policy, terms), data export + account deletion flows verified
+
+- [x] P13-T6 â€” Legal pages stubs (privacy policy, terms), data export + account deletion flows verified
+
+> Verification note (P13-T6): Added public `/privacy` and `/terms` stubs with
+> cross-links, metadata, and counsel-review caveats; linked them from login,
+> registration, and the new authenticated `/app/settings/account` route via the
+> shared settings nav. Added `ApiClient.deleteMe(password)` for the existing
+> `DELETE /v1/users/me` contract (wrong password -> 401). The export is a
+> client-side JSON bundle assembled from the authenticated `me`, sessions,
+> devices, follow-requests, and blocks endpoints; it explicitly states that E2EE
+> plaintext is not exported and that a full operator-assisted export needs the
+> deployment operator, since Section 17/OpenAPI defines no server export route.
+> Added `apps/web/e2e/account-data.spec.ts` as the manual/e2e verification
+> script. With `make up`, `make migrate-up`, API + worker binaries started from
+> root `.env`, and a detached `pnpm --filter web dev`, the exact command
+> `E2E_NO_WEBSERVER=1 pnpm --filter web exec playwright test e2e/account-data.spec.ts --reporter=list`
+> reported `2 passed (8.0m)`. It verified both legal pages are public and
+> cross-linked, the export downloads `nova-account-export-YYYY-MM-DD.json` with
+> the expected account email/username, array sections, and E2EE note, and the
+> deletion dialog soft-deletes the account, shows `/login?deleted=1` with the
+> acceptance notice, and makes a later password login return `401`.
+> The targeted Go integration test
+> `go test ./internal/users -run TestDeleteMeSoftDelete -tags=integration -count=1 -v`
+> passed in 6.16s with root `.env` exported: wrong password 401, missing password
+> 400, correct password 202, `status=deleted` with `deleted_at` set, all sessions
+> revoked, and both token reuse and re-login rejected with 401.
+> Gates: `pnpm typecheck` passed for every workspace,
+> `pnpm --filter web test -- --run` passed 11 files / 50 tests, scoped Prettier
+> and ESLint on P13-T6 files passed (only the CSS file is ignored by ESLint).
+> Root `pnpm lint` still reports the known uncommitted P13-T2 k6 scripts under
+> `tests/k6` (`__ENV`, `open`, `__VU`, `__ITER`, browser timers); those files are
+> not part of P13-T6.
 
 **DoD P13:** Section 17 launch checklist fully satisfied or each gap explicitly accepted by the human.
