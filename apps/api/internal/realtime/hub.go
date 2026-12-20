@@ -24,6 +24,11 @@ const (
 // so the client reconnects and drains from the database (Section 10.4).
 const sendBuffer = 256
 
+// maxConcurrentDrains bounds the database work started by socket connects. A
+// connect storm must not be able to consume every pool connection, or ticket
+// creation would be starved by the very sockets it is trying to establish.
+const maxConcurrentDrains = 16
+
 // Metrics receives WebSocket lifecycle events without exposing device IDs.
 type Metrics interface {
 	Connected()
@@ -88,6 +93,10 @@ type Server struct {
 	// Start and released by Stop (Section 10.4 cross-node fan-out).
 	pubsub *redis.PubSub
 
+	// drainSlots bounds concurrent backlog drains without delaying the socket
+	// read loop or the hello frame. It is initialized by NewServer.
+	drainSlots chan struct{}
+
 	mu    sync.RWMutex
 	conns map[string]*connection
 }
@@ -96,7 +105,27 @@ type Server struct {
 // worker/API lifecycle as needed; the in-memory registry needs no goroutines
 // until the first connection.
 func NewServer(database *db.DB, redisClient *redis.Client, logger *slog.Logger, origins []string) *Server {
-	return &Server{DB: database, Redis: redisClient, Logger: logger, Origins: origins, conns: make(map[string]*connection)}
+	return &Server{
+		DB: database, Redis: redisClient, Logger: logger, Origins: origins,
+		drainSlots: make(chan struct{}, maxConcurrentDrains),
+		conns:      make(map[string]*connection),
+	}
+}
+
+// acquireDrainSlot reserves one of the bounded drain slots. A nil channel
+// preserves compatibility with zero-value servers in tests and means unbounded
+// access; production servers are always built with NewServer.
+func (s *Server) acquireDrainSlot(done <-chan struct{}) (chan struct{}, bool) {
+	slots := s.drainSlots
+	if slots == nil {
+		return nil, true
+	}
+	select {
+	case <-done:
+		return nil, false
+	case slots <- struct{}{}:
+		return slots, true
+	}
 }
 
 // SetMetrics installs the optional P13-T1 WebSocket gauge and event counter.

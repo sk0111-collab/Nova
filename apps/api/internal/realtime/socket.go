@@ -75,9 +75,10 @@ func (s *Server) serveConnection(r *http.Request, ws *websocket.Conn, claims *ti
 	c.enqueue(frame(helloFrame{
 		Type: frameHello, DeviceID: c.deviceID, ServerTime: time.Now().UTC().Format(time.RFC3339Nano),
 	}))
-	if err := s.drain(ctx, c); err != nil && s.Logger != nil {
-		s.Logger.Error("envelope drain failed", "device_id", c.deviceID, "error", err)
-	}
+	// Draining is bounded and asynchronous: the hello goes out immediately, the
+	// read loop can service heartbeats, and a connect storm cannot monopolize
+	// the database pool that ticket creation also needs.
+	go s.drainPending(ctx, c)
 
 	for {
 		_, data, err := ws.Read(ctx)
@@ -149,6 +150,26 @@ func (s *Server) heartbeatLoop(c *connection, lastFrame *atomic.Int64, done chan
 				return
 			}
 		}
+	}
+}
+
+// drainPending runs the connect-time backlog drain under a bounded slot and
+// stops waiting as soon as the connection is gone.
+func (s *Server) drainPending(ctx context.Context, c *connection) {
+	slots, ok := s.acquireDrainSlot(c.done)
+	if !ok {
+		return
+	}
+	if slots != nil {
+		defer func() { <-slots }()
+	}
+	select {
+	case <-c.done:
+		return
+	default:
+	}
+	if err := s.drain(ctx, c); err != nil && s.Logger != nil {
+		s.Logger.Error("envelope drain failed", "device_id", c.deviceID, "error", err)
 	}
 }
 
