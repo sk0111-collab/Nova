@@ -316,6 +316,8 @@ A task is checked only after its verification command passes, lint passes, tests
 > `F:\nova-gradle\manual-p8-ui.ps1`; no Android UI result is recorded until a
 > device run actually succeeds.
 
+> Serial gate run (2026-12-23, P6-T4/P6-T5/P8-T9): `pnpm --filter mobile test` (86/86), `pnpm --filter mobile typecheck`, `pnpm lint`, `pnpm typecheck`, and `pnpm test` all pass. `adb devices` reports no attached device; the emulator is not booted on this 3.88 GB host. The on-device cross-play chat, app-lock/settings, and mobile social UI checklists in `apps/mobile/MANUAL_P8.md` remain unrun, so all three tasks stay unchecked.
+
 **DoD P8:** full social loop works across web and mobile; every endpoint has BOLA tests per Section 9.3.
 
 ## P9 â€” Groups
