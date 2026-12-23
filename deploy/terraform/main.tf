@@ -120,6 +120,21 @@ resource "aws_elasticache_replication_group" "redis" {
 
 # --- Object storage --------------------------------------------------------
 
+# Customer-managed key for both media buckets: S3-managed keys (AES256) do not
+# give us rotation policy, access auditing, or key-level access control.
+resource "aws_kms_key" "media" {
+  description             = "${var.name_prefix} media bucket encryption"
+  deletion_window_in_days = 30
+  enable_key_rotation     = true
+
+  tags = local.tags
+}
+
+resource "aws_kms_alias" "media" {
+  name          = "alias/${var.name_prefix}-media"
+  target_key_id = aws_kms_key.media.key_id
+}
+
 resource "aws_s3_bucket" "private" {
   bucket        = var.private_bucket_name
   force_destroy = false
@@ -155,7 +170,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "private" {
 
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm = "aws:kms"
+      kms_key_id    = aws_kms_key.media.arn
     }
     bucket_key_enabled = true
   }
@@ -216,10 +232,13 @@ resource "aws_s3_bucket_ownership_controls" "public" {
 resource "aws_s3_bucket_public_access_block" "public" {
   bucket = aws_s3_bucket.public.id
 
+  # Public media objects are intentionally world-readable through the
+  # PublicReadMedia bucket policy below. Blocking public policies would break
+  # avatar/media delivery. Scoped, documented exception in docs/SECURITY_CI.md.
   block_public_acls       = true
-  block_public_policy     = false
+  block_public_policy     = false # trivy:ignore:AWS-0087
   ignore_public_acls      = true
-  restrict_public_buckets = false
+  restrict_public_buckets = false # trivy:ignore:AWS-0093
 }
 
 resource "aws_s3_bucket_versioning" "public" {
@@ -235,7 +254,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "public" {
 
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm = "aws:kms"
+      kms_key_id    = aws_kms_key.media.arn
     }
     bucket_key_enabled = true
   }

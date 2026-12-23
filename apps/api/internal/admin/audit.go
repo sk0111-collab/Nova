@@ -118,7 +118,8 @@ func copyResponse(w http.ResponseWriter, buffer *auditBuffer) {
 		buffer.status = http.StatusOK
 	}
 	w.WriteHeader(buffer.status)
-	_, _ = w.Write(buffer.body.Bytes())
+	// Buffered JSON response body captured from the admin handler.
+	_, _ = w.Write(buffer.body.Bytes()) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter.no-direct-write-to-responsewriter
 }
 
 // auditBuffer captures a small admin response so the audit insert can commit

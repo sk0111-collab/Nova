@@ -48,15 +48,20 @@ spec:
               cpu: 100m
               memory: 256Mi
             limits:
-              cpu: "1"
+              cpu: '1'
               memory: 1Gi
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
-              drop: ["ALL"]
+              drop: ['ALL']
           volumeMounts:
             - name: next-cache
               mountPath: /repo/apps/web/.next/cache
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: next-cache
+          emptyDir: {}
+        - name: tmp
           emptyDir: {}

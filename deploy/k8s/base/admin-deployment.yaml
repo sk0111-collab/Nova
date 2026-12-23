@@ -52,11 +52,16 @@ spec:
               memory: 768Mi
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
-              drop: ["ALL"]
+              drop: ['ALL']
           volumeMounts:
             - name: next-cache
               mountPath: /repo/apps/admin/.next/cache
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: next-cache
+          emptyDir: {}
+        - name: tmp
           emptyDir: {}

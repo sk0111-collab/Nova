@@ -1,4 +1,4 @@
-﻿// Command loadseed provisions disposable local data for the k6 load tests.
+// Command loadseed provisions disposable local data for the k6 load tests.
 // It writes access tokens only to a local artifact directory and never logs
 // them. Everything it creates is rooted at a caller-supplied prefix so a run
 // can be cleaned up by rerunning with the same prefix.
@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -79,7 +80,9 @@ func run() error {
 		*out = filepath.Join("..", "..", "data", "load")
 	}
 	if !filepath.IsAbs(*out) {
-		if abs, err := filepath.Abs(*out); err == nil { *out = abs }
+		if abs, err := filepath.Abs(*out); err == nil {
+			*out = abs
+		}
 	}
 	fmt.Println("loadseed: output", *out)
 	if *wsUsers < 1 || *devicesPerUser < 1 {
@@ -215,7 +218,7 @@ func run() error {
 	redisOptions.WriteTimeout = 30 * time.Second
 	redisOptions.PoolTimeout = 30 * time.Second
 	rdb := redis.NewClient(redisOptions)
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		return fmt.Errorf("ping redis: %w", err)
 	}
@@ -281,7 +284,7 @@ func issueSyntheticTickets(ctx context.Context, cfg *config.Config, count int, o
 	redisOptions.WriteTimeout = 30 * time.Second
 	redisOptions.PoolTimeout = 30 * time.Second
 	rdb := redis.NewClient(redisOptions)
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		return fmt.Errorf("ping redis: %w", err)
 	}
@@ -393,7 +396,7 @@ func writeWSRows(path string, rows []wsRow) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	for _, row := range rows {
 		if err := json.NewEncoder(file).Encode(row); err != nil {
 			return fmt.Errorf("write row: %w", err)
@@ -407,7 +410,7 @@ func writeBurstRows(path string, rows []burstRow) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	for _, row := range rows {
 		if err := json.NewEncoder(file).Encode(row); err != nil {
 			return fmt.Errorf("write row: %w", err)
@@ -417,20 +420,45 @@ func writeBurstRows(path string, rows []burstRow) error {
 }
 
 func createArtifact(path string) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	clean, err := localArtifactPath(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(clean), 0o755); err != nil {
 		return nil, fmt.Errorf("create artifact dir: %w", err)
 	}
-	file, err := os.Create(path)
+	file, err := os.Create(clean)
 	if err != nil {
-		return nil, fmt.Errorf("create %s: %w", path, err)
+		return nil, fmt.Errorf("create %s: %w", clean, err)
 	}
 	return file, nil
+}
+
+// localArtifactPath confines artifact writes to the workspace. -out is
+// operator-supplied, so resolve and validate it explicitly rather than
+// trusting the raw flag value as a filesystem path.
+func localArtifactPath(path string) (string, error) {
+	root, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace: %w", err)
+	}
+	abs := path
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(root, abs)
+	}
+	abs = filepath.Clean(abs)
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("artifact path must be inside the workspace: %q", path)
+	}
+	return filepath.Join(root, rel), nil
 }
 
 func bytesOf(value, length int) []byte {
 	out := make([]byte, length)
 	for i := range out {
-		out[i] = byte(value + i)
+		// Mask to the byte range: value and i are arbitrary ints.
+		out[i] = byte((value + i) & 0xff)
 	}
 	return out
 }

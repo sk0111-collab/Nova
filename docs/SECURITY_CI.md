@@ -4,13 +4,13 @@
 `main` and every pull request. Keeping them in separate jobs means a finding in
 one scanner does not hide the results of the others.
 
-| Job | Tool | Pinned version | Command |
-|---|---|---|---|
-| `pnpm-audit` | pnpm audit | pnpm 12.16.1 | `pnpm audit --audit-level high` |
-| `govulncheck` | govulncheck | v1.1.4 | `govulncheck ./...` in `apps/api` |
-| `semgrep` | Semgrep | `semgrep/semgrep:1.189.0` | `semgrep scan --config=p/default --config=p/secrets --error` |
-| `trivy` | Trivy | v0.77.0 | `trivy fs --config .trivy.yaml .` |
-| `zap-baseline` | OWASP ZAP baseline | `ghcr.io/zaproxy/zaproxy:2.17.1` | `zap-baseline.py -t http://127.0.0.1:3000 -I` |
+| Job            | Tool               | Pinned version                   | Command                                                      |
+| -------------- | ------------------ | -------------------------------- | ------------------------------------------------------------ |
+| `pnpm-audit`   | pnpm audit         | pnpm 12.16.1                     | `pnpm audit --audit-level high`                              |
+| `govulncheck`  | govulncheck        | v1.11.0                          | `govulncheck ./...` in `apps/api`                            |
+| `semgrep`      | Semgrep            | `semgrep/semgrep:1.189.0`        | `semgrep scan --config=p/default --config=p/secrets --error` |
+| `trivy`        | Trivy              | v0.77.0                          | `trivy fs --config .trivy.yaml .`                            |
+| `zap-baseline` | OWASP ZAP baseline | `ghcr.io/zaproxy/zaproxy:2.17.1` | `zap-baseline.py -t http://127.0.0.1:3000 -I`                |
 
 The Semgrep SARIF result is uploaded as the `semgrep-sarif` artifact. The ZAP
 HTML and JSON reports are uploaded as the `zap-baseline-report` artifact on
@@ -58,7 +58,7 @@ pnpm audit --audit-level high
 
 ```sh
 cd apps/api
-go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 govulncheck ./...
 ```
 
@@ -133,15 +133,15 @@ that need Linux containers (Semgrep, ZAP) or a full checkout scan (Trivy).
 `Severity: 1 low | 6 moderate`; there are no high or critical advisories. All
 seven are development-only tooling that never reaches a runtime bundle:
 
-| Advisory | Package | Severity | Path | Decision |
-|---|---|---|---|---|
-| GHSA-g3hv-75wg-m249 | minimatch | moderate | root ESLint, mobile Expo/Jest | Accept — dev tooling; pattern input is repository-controlled |
-| GHSA-c859-jr93-m5j4 | minimatch | moderate | root ESLint, mobile Expo/Jest | Accept — dev tooling; `escape()` output bug, not reachable from app code |
-| GHSA-3g3m-2fjr-6pw4 | glob | moderate | mobile Expo/Jest | Accept — dev tooling; affects `AbortSignal` cancellation only |
-| GHSA-qxr8-q827-836c | glob | moderate | mobile Expo/Jest | Accept — dev tooling; `ignore` brace-expansion limit only |
-| GHSA-c6wh-w8c3-cv3g | glob | moderate | mobile Expo/Jest | Accept — dev tooling; absolute `ignore` pattern bypass only |
-| GHSA-6jpm-p5cq-9q44 | terser | moderate | mobile Metro, web/admin Vite/Vitest | Accept — build/test tooling; leaks the source map's own `sourcesContent`, which is the repository source |
-| GHSA-w73w-hhm4-q25p | node-forge | low | mobile Expo CLI | Accept — dev CLI; RSA multi-prime key parsing is not used by the app runtime |
+| Advisory            | Package    | Severity | Path                                | Decision                                                                                                 |
+| ------------------- | ---------- | -------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| GHSA-g3hv-75wg-m249 | minimatch  | moderate | root ESLint, mobile Expo/Jest       | Accept — dev tooling; pattern input is repository-controlled                                             |
+| GHSA-c859-jr93-m5j4 | minimatch  | moderate | root ESLint, mobile Expo/Jest       | Accept — dev tooling; `escape()` output bug, not reachable from app code                                 |
+| GHSA-3g3m-2fjr-6pw4 | glob       | moderate | mobile Expo/Jest                    | Accept — dev tooling; affects `AbortSignal` cancellation only                                            |
+| GHSA-qxr8-q827-836c | glob       | moderate | mobile Expo/Jest                    | Accept — dev tooling; `ignore` brace-expansion limit only                                                |
+| GHSA-c6wh-w8c3-cv3g | glob       | moderate | mobile Expo/Jest                    | Accept — dev tooling; absolute `ignore` pattern bypass only                                              |
+| GHSA-6jpm-p5cq-9q44 | terser     | moderate | mobile Metro, web/admin Vite/Vitest | Accept — build/test tooling; leaks the source map's own `sourcesContent`, which is the repository source |
+| GHSA-w73w-hhm4-q25p | node-forge | low      | mobile Expo CLI                     | Accept — dev CLI; RSA multi-prime key parsing is not used by the app runtime                             |
 
 `cross-spawn` is pinned to `7.1.1` in `pnpm-workspace.yaml` so the high-severity
 `cross-spawn` advisory is resolved regardless of the transitive range requested
@@ -149,7 +149,7 @@ by Expo and ESLint. The lockfile is committed with that resolution.
 
 ### govulncheck — pass
 
-`govulncheck ./...` (v1.1.4) reports `No vulnerabilities found.` after the
+`govulncheck ./...` (v1.11.0) reports `No vulnerabilities found.` after the
 OpenTelemetry and gRPC bumps. The scan that found the issues ran first in module
 mode against an offline copy of the vulnerability database (this host cannot
 reach `vuln.go.dev` from Go's TLS stack); the fixed versions were then applied:
@@ -167,10 +167,10 @@ reach `vuln.go.dev` from Go's TLS stack); the fixed versions were then applied:
 `ignore-unfixed: true`. The only HIGH findings in that tree are two advisories
 without a fixed release:
 
-| Advisory | Package | Why it is not a shipping risk |
-|---|---|---|
+| Advisory       | Package                               | Why it is not a shipping risk                                                                                                                                                      |
+| -------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CVE-2026-41567 | `github.com/docker/docker` (indirect) | Docker Engine vulnerability in the client library pulled in by `testcontainers-go`; the API binary does not import the Docker client and production never talks to a Docker daemon |
-| CVE-2026-42306 | `github.com/docker/docker` (indirect) | Same test-only dependency; host file overwrite requires running an attacker-controlled container image through the Docker API |
+| CVE-2026-42306 | `github.com/docker/docker` (indirect) | Same test-only dependency; host file overwrite requires running an attacker-controlled container image through the Docker API                                                      |
 
 Both are confined to the `integration` build tag and the Docker-backed test
 suite. They are tracked here rather than ignored globally so they surface again
