@@ -29,7 +29,7 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 
 .DEFAULT_GOAL := help
 
-.PHONY: help up down migrate-up migrate-down migrate-force seed seed-admin dev-api dev-worker dev-web dev-admin dev-mobile lint test test-payload-privacy test-integration e2e openapi-check tidy
+.PHONY: help up down migrate-up migrate-down migrate-force seed seed-admin dev-api dev-worker dev-web dev-admin dev-mobile lint test test-payload-privacy test-integration e2e openapi-check check-crypto-guard tidy
 
 help: ## List available targets
 	@echo "Nova targets:"
@@ -51,6 +51,7 @@ help: ## List available targets
 	@echo "  make test-integration  Docker-backed integration tests"
 	@echo "  make e2e            Playwright end-to-end tests"
 	@echo "  make openapi-check  Validate the OpenAPI contract"
+	@echo "  make check-crypto-guard  P12-T3: block dev-static-ecdh in production configs"
 	@echo "  make tidy           go mod tidy + pnpm install"
 
 up: ## Start local services

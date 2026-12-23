@@ -523,6 +523,7 @@ web 50, mobile 86, crypto 11), plus detached-server admin Playwright
 - [ ] P12-T1 â€” Evaluate and select an audited Signal-protocol implementation per Section 11.4; write `docs/DECISIONS.md` entry; stop and ask the human before adopting
 - [ ] P12-T2 â€” Implement `SignalEngine` against `E2EEEngine`; add kyber/PQ prekey columns via migration `0006`; migrate clients
 - [ ] P12-T3 â€” CI guard: production build fails if `NOVA_CRYPTO_ENGINE=dev-static-ecdh` or engine `isProductionSafe=false`
+  - Note (2026-12-23, Option B): guard script `scripts/check-production-crypto-guard.mjs` + focused tests `scripts/check-production-crypto-guard.test.mjs` pass locally; CI/Make/package wiring added. Not marked done pending green CI run.
 - [ ] P12-T4 â€” (Optional, needs human go-ahead) Calls: WebRTC signaling over WS, coturn in compose, 1:1 audio/video; group calls via SFU later
 - [ ] P12-T5 â€” Evaluate MLS for groups; write recommendation in `docs/DECISIONS.md` (no implementation without approval)
 

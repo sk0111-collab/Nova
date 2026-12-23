@@ -157,6 +157,8 @@ alternative path considered was official libsignal native bindings for mobile
 with a custom React Native bridge and web explicitly marked "limited trust, no
 E2EE guarantees", but the human did not approve that trade-off.
 
+**Addendum (2026-12-23, P12-T3 guard only / Option B).** Human decision selected Option B: implement a CI/guardrail (P12-T3) that fails when production config/manifest/build paths select `NOVA_CRYPTO_ENGINE=dev-static-ecdh` or when the dev engine is referenced as production-safe outside allowed dev/test paths. This is defense-in-depth alongside the existing runtime rejection in `apps/api/internal/config/config.go`. It does **not** approve or adopt a production Signal/PQ engine, does **not** add migrations/client protocol changes, and does **not** make v1 production E2EE claims. P12-T1/T2/T4/T5 remain deferred/blocked pending explicit human selection/approval of an audited engine.
+
 **Sources.** `https://github.com/signalapp/libsignal` (README and LICENSE),
 `https://registry.npmjs.org/@signalapp/libsignal-client/latest`,
 `https://github.com/signalapp/libsignal/issues/598`,

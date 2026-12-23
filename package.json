@@ -11,7 +11,8 @@
     "lint": "eslint . && prettier --check .",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "check:crypto-guard": "node scripts/check-production-crypto-guard.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

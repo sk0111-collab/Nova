@@ -20,6 +20,9 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - name: P12-T3 crypto guard
+        run: node scripts/check-production-crypto-guard.mjs
+
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: 1.27.x
