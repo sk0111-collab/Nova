@@ -1,0 +1,272 @@
+name: P13 Load Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      ws_sockets:
+        description: 'Concurrent WebSocket sockets (P13-T2 target 10000)'
+        required: false
+        default: '10000'
+      ws_hold_seconds:
+        description: 'How long to hold sockets after hello (seconds)'
+        required: false
+        default: '30'
+      ws_ramp:
+        description: 'wsload ramp batch size'
+        required: false
+        default: '200'
+      ws_ramp_delay:
+        description: 'wsload delay between ramp batches'
+        required: false
+        default: '100ms'
+      burst_messages:
+        description: 'Total message burst requests (k6 shared-iterations)'
+        required: false
+        default: '10000'
+      burst_vus:
+        description: 'k6 VUs for message burst'
+        required: false
+        default: '50'
+      feed_reads:
+        description: 'Total feed read iterations (each does home+explore and maybe cursor page)'
+        required: false
+        default: '5000'
+      feed_vus:
+        description: 'k6 VUs for feed reads'
+        required: false
+        default: '50'
+
+jobs:
+  load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: nova
+          POSTGRES_USER: nova
+          POSTGRES_PASSWORD: nova_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nova -d nova"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      NOVA_ENV: development
+      NOVA_HTTP_ADDR: 127.0.0.1:8080
+      NOVA_PUBLIC_API_URL: http://127.0.0.1:8080
+      NOVA_WEB_ORIGIN: http://127.0.0.1:3000
+      NOVA_ADMIN_ORIGIN: http://127.0.0.1:3001
+      NOVA_DB_URL: postgres://nova:nova_dev@127.0.0.1:5432/nova?sslmode=disable
+      NOVA_REDIS_URL: redis://127.0.0.1:6379/0
+      NOVA_S3_ENDPOINT: http://127.0.0.1:9000
+      NOVA_S3_PRIVATE_BUCKET: nova-private
+      NOVA_S3_PUBLIC_BUCKET: nova-public
+      NOVA_SMTP_ADDR: 127.0.0.1:1025
+      NOVA_MAIL_FROM: 'Nova <no-reply@nova.test>'
+      NOVA_WEBAUTHN_RP_ID: 127.0.0.1
+      NOVA_WEBAUTHN_RP_NAME: Nova
+      NOVA_CRYPTO_ENGINE: dev-static-ecdh
+      GOMEMLIMIT: 1GiB
+      BASE_URL: http://127.0.0.1:8080
+      NOVA_CLIENT: ios
+      WS_SOCKETS: ${{ inputs.ws_sockets }}
+      WS_HOLD_SECONDS: ${{ inputs.ws_hold_seconds }}
+      WS_RAMP: ${{ inputs.ws_ramp }}
+      WS_RAMP_DELAY: ${{ inputs.ws_ramp_delay }}
+      BURST_MESSAGES: ${{ inputs.burst_messages }}
+      BURST_VUS: ${{ inputs.burst_vus }}
+      FEED_READS: ${{ inputs.feed_reads }}
+      FEED_VUS: ${{ inputs.feed_vus }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12.16.1
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: 1.27.x
+          cache-dependency-path: apps/api/go.sum
+
+      - name: Install k6
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /etc/apt/keyrings
+          curl -fsSL https://dl.k6.io/key.gpg | sudo gpg --dearmor -o /etc/apt/keyrings/k6.gpg
+          echo "deb [signed-by=/etc/apt/keyrings/k6.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install -y k6
+          k6 version
+
+      - name: Prepare load-test secrets
+        run: |
+          set -euo pipefail
+          {
+            echo "NOVA_JWT_SECRET=$(openssl rand -base64 32)"
+            echo "NOVA_ADMIN_JWT_SECRET=$(openssl rand -base64 32)"
+            echo "NOVA_DATA_KEY=$(openssl rand -base64 32)"
+            echo "NOVA_S3_ACCESS_KEY=novaload$(openssl rand -hex 8)"
+            echo "NOVA_S3_SECRET_KEY=$(openssl rand -hex 24)"
+          } >> "$GITHUB_ENV"
+
+      - name: Start object storage
+        run: |
+          set -euo pipefail
+          docker compose -f deploy/docker-compose.yml up -d --wait minio
+          docker compose -f deploy/docker-compose.yml run --rm minio-init
+
+      - name: Record environment
+        run: |
+          set -euo pipefail
+          mkdir -p load-results
+          {
+            echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "git_sha=$(git rev-parse HEAD)"
+            echo "git_ref=${GITHUB_REF:-}"
+            echo "runner_os=$(uname -a)"
+            echo "cpus=$(nproc)"
+            echo "go=$(go version)"
+            echo "k6=$(k6 version)"
+            echo "node=$(node --version)"
+            echo "pnpm=$(pnpm --version)"
+            echo "ws_sockets=$WS_SOCKETS"
+            echo "ws_hold_seconds=$WS_HOLD_SECONDS"
+            echo "ws_ramp=$WS_RAMP"
+            echo "ws_ramp_delay=$WS_RAMP_DELAY"
+            echo "burst_messages=$BURST_MESSAGES"
+            echo "burst_vus=$BURST_VUS"
+            echo "feed_reads=$FEED_READS"
+            echo "feed_vus=$FEED_VUS"
+          } > load-results/environment.txt
+          {
+            echo
+            echo "commands:"
+            echo "loadseed: ./bin/nova-loadseed -prefix ld -ws-users $(( ($WS_SOCKETS + 9) / 10 )) -devices-per-user 10 -burst-users $BURST_MESSAGES -out $PWD/data/load"
+            echo "wsload: ./bin/nova-wsload -base ws://127.0.0.1:8080/v1/realtime -file $PWD/data/load/ws.jsonl -n $WS_SOCKETS -hold ${WS_HOLD_SECONDS}s -connect-timeout 30s -ramp $WS_RAMP -ramp-delay $WS_RAMP_DELAY"
+            echo "burst: k6 run --summary-export=load-results/message-burst-summary.json -e BASE_URL=http://127.0.0.1:8080 -e NOVA_CLIENT=ios -e MSG_TOTAL=$BURST_MESSAGES -e MSG_VUS=$BURST_VUS tests/k6/message-burst.js"
+            echo "feed: k6 run --summary-export=load-results/feed-reads-summary.json -e BASE_URL=http://127.0.0.1:8080 -e NOVA_CLIENT=ios -e FEED_TOTAL=$FEED_READS -e FEED_VUS=$FEED_VUS -e FEED_LIMIT=20 tests/k6/feed-reads.js"
+          } >> load-results/environment.txt
+          free -h | tee -a load-results/environment.txt
+          ulimit -n || true
+
+      - name: Apply migrations
+        working-directory: apps/api
+        run: go run ./cmd/migrate up
+
+      - name: Build binaries
+        working-directory: apps/api
+        run: |
+          set -euo pipefail
+          mkdir -p ../../bin
+          go build -o ../../bin/nova-api ./cmd/api
+          go build -o ../../bin/nova-worker ./cmd/worker
+          go build -o ../../bin/nova-loadseed ./cmd/loadseed
+          go build -o ../../bin/nova-wsload ./cmd/wsload
+
+      - name: Start API and worker
+        run: |
+          set -euo pipefail
+          mkdir -p load-results
+          ulimit -n 65536 || ulimit -n
+          nohup ./bin/nova-api > load-results/api.log 2>&1 & echo $! > load-results/api.pid
+          nohup ./bin/nova-worker > load-results/worker.log 2>&1 & echo $! > load-results/worker.pid
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error http://127.0.0.1:8080/healthz > /dev/null; then
+              echo "api ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "API did not become ready" >&2
+          tail -n 200 load-results/api.log || true
+          exit 1
+
+      - name: Seed load data
+        run: |
+          set -euo pipefail
+          mkdir -p load-results data/load
+          ulimit -n 65536 || ulimit -n
+          ./bin/nova-loadseed \
+            -prefix ld \
+            -ws-users $(( ($WS_SOCKETS + 9) / 10 )) \
+            -devices-per-user 10 \
+            -burst-users "$BURST_MESSAGES" \
+            -out "$PWD/data/load" \
+            2>&1 | tee load-results/loadseed.log
+
+      - name: Run 10k WS hold (nova-wsload)
+        run: |
+          set -euo pipefail
+          ulimit -n 65536 || ulimit -n
+          ./bin/nova-wsload \
+            -base ws://127.0.0.1:8080/v1/realtime \
+            -file "$PWD/data/load/ws.jsonl" \
+            -n "$WS_SOCKETS" \
+            -hold "${WS_HOLD_SECONDS}s" \
+            -connect-timeout 30s \
+            -ramp "$WS_RAMP" \
+            -ramp-delay "$WS_RAMP_DELAY" \
+            2>&1 | tee load-results/wsload.json
+
+      - name: Run message burst (k6)
+        run: |
+          set -euo pipefail
+          ulimit -n 65536 || ulimit -n
+          k6 run --summary-export=load-results/message-burst-summary.json \
+            -e BASE_URL=http://127.0.0.1:8080 \
+            -e NOVA_CLIENT=ios \
+            -e MSG_TOTAL="$BURST_MESSAGES" \
+            -e MSG_VUS="$BURST_VUS" \
+            tests/k6/message-burst.js \
+            2>&1 | tee load-results/message-burst.log
+
+      - name: Run feed reads (k6)
+        run: |
+          set -euo pipefail
+          ulimit -n 65536 || ulimit -n
+          k6 run --summary-export=load-results/feed-reads-summary.json \
+            -e BASE_URL=http://127.0.0.1:8080 \
+            -e NOVA_CLIENT=ios \
+            -e FEED_TOTAL="$FEED_READS" \
+            -e FEED_VUS="$FEED_VUS" \
+            -e FEED_LIMIT=20 \
+            tests/k6/feed-reads.js \
+            2>&1 | tee load-results/feed-reads.log
+
+      - name: Stop services
+        if: always()
+        run: |
+          set +e
+          if [ -f load-results/worker.pid ]; then kill "$(cat load-results/worker.pid)" || true; fi
+          if [ -f load-results/api.pid ]; then kill "$(cat load-results/api.pid)" || true; fi
+          sleep 2
+          if [ -f load-results/worker.pid ]; then kill -9 "$(cat load-results/worker.pid)" 2>/dev/null || true; fi
+          if [ -f load-results/api.pid ]; then kill -9 "$(cat load-results/api.pid)" 2>/dev/null || true; fi
+          docker compose -f deploy/docker-compose.yml down -v || true
+
+      - name: Upload load results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: p13-load-results
+          path: load-results/
+          if-no-files-found: warn
