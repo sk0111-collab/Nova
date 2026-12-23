@@ -6,14 +6,14 @@ infrastructure described by `deploy/terraform` and the Kubernetes deployment in
 
 ## Scope and RPO/RTO targets
 
-| Data | Source of truth | Backup method | Target RPO | Target RTO |
-|---|---|---|---|---|
-| PostgreSQL (`users`, messages metadata, social graph, moderation, outbox, etc.) | RDS Postgres 16 (`aws_db_instance.postgres`) | Automated RDS snapshots + PITR; logical `pg_dump` before risky changes | <= 5 minutes (PITR) / <= 24h (snapshot-only) | <= 60 minutes |
-| Redis (rate limits, WS tickets/presence, ephemeral caches) | ElastiCache Redis 7.1 | Daily snapshots; treated as disposable | 24h (best effort) | 30 minutes; acceptable to start empty |
-| Private uploads (attachments) | S3 `NOVA_S3_PRIVATE_BUCKET` | S3 versioning + bucket encryption; cross-region replication optional | near-zero for object versions | 60 minutes |
-| Public media (avatars/banners) | S3 `NOVA_S3_PUBLIC_BUCKET` | S3 versioning + bucket encryption | near-zero for object versions | 60 minutes |
-| Secrets/config | Secret manager / Kubernetes Secret (`nova-secrets`) | Manager-native versioning; never in git | 0 (versioned) | 30 minutes |
-| Metrics/logs/traces | Prometheus/Grafana/OTel backend | Backend retention policy | N/A (operational) | N/A |
+| Data                                                                            | Source of truth                                     | Backup method                                                          | Target RPO                                   | Target RTO                            |
+| ------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------- |
+| PostgreSQL (`users`, messages metadata, social graph, moderation, outbox, etc.) | RDS Postgres 16 (`aws_db_instance.postgres`)        | Automated RDS snapshots + PITR; logical `pg_dump` before risky changes | <= 5 minutes (PITR) / <= 24h (snapshot-only) | <= 60 minutes                         |
+| Redis (rate limits, WS tickets/presence, ephemeral caches)                      | ElastiCache Redis 7.1                               | Daily snapshots; treated as disposable                                 | 24h (best effort)                            | 30 minutes; acceptable to start empty |
+| Private uploads (attachments)                                                   | S3 `NOVA_S3_PRIVATE_BUCKET`                         | S3 versioning + bucket encryption; cross-region replication optional   | near-zero for object versions                | 60 minutes                            |
+| Public media (avatars/banners)                                                  | S3 `NOVA_S3_PUBLIC_BUCKET`                          | S3 versioning + bucket encryption                                      | near-zero for object versions                | 60 minutes                            |
+| Secrets/config                                                                  | Secret manager / Kubernetes Secret (`nova-secrets`) | Manager-native versioning; never in git                                | 0 (versioned)                                | 30 minutes                            |
+| Metrics/logs/traces                                                             | Prometheus/Grafana/OTel backend                     | Backend retention policy                                               | N/A (operational)                            | N/A                                   |
 
 PostgreSQL is the only store that requires a tested point-in-time/logical restore
 for application correctness. Redis can be rebuilt; S3 restore is object-version
@@ -37,6 +37,7 @@ from `.env.example` / `deploy/docker-compose.yml`.
 ### PostgreSQL (managed / production)
 
 RDS is provisioned by `deploy/terraform/main.tf` with:
+
 - `backup_retention_period = 7` (configurable)
 - `deletion_protection = true`
 - encrypted storage
@@ -158,6 +159,7 @@ kubectl -n nova logs deploy/nova-api --tail=100
 ```
 
 Confirm:
+
 - migration version matches the deployed API image;
 - `dirty` is false;
 - critical row counts are plausible for the restore point;
@@ -197,6 +199,7 @@ kubectl -n nova scale deployment/nova-worker --replicas=1
 database and that application data is readable after restore.
 
 **Environment:**
+
 - Host: Windows workstation, Docker Desktop / Docker Compose v5.7.0
 - Postgres image: `postgres:16` (`nova-postgres-1`, healthy)
 - Source DB: `nova` (compose default)
@@ -232,6 +235,7 @@ database and that application data is readable after restore.
 schema objects present after restore).
 
 **Limitations / follow-ups:**
+
 - This was a local logical drill on compose Postgres, not a managed RDS snapshot
   PITR drill. Run an RDS snapshot/PITR drill in staging before production launch.
 - The drill did not switch application traffic; production cutover requires the

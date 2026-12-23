@@ -16,8 +16,8 @@ spec:
         app.kubernetes.io/name: nova-api
         app.kubernetes.io/component: api
       annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9090"
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '9090'
         prometheus.io/path: /metrics
     spec:
       securityContext:
@@ -60,13 +60,13 @@ spec:
               cpu: 100m
               memory: 256Mi
             limits:
-              cpu: "1"
+              cpu: '1'
               memory: 1Gi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
-              drop: ["ALL"]
+              drop: ['ALL']
           volumeMounts:
             - name: tmp
               mountPath: /tmp

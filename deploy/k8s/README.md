@@ -10,11 +10,11 @@ kubectl kustomize deploy/k8s/overlays/production
 
 ## Images
 
-| Component | Dockerfile | Build context |
-|---|---|---|
-| API, worker, migrations | `apps/api/Dockerfile` | `apps/api` |
-| Web | `apps/web/Dockerfile` | repository root |
-| Admin | `apps/admin/Dockerfile` | repository root |
+| Component               | Dockerfile              | Build context   |
+| ----------------------- | ----------------------- | --------------- |
+| API, worker, migrations | `apps/api/Dockerfile`   | `apps/api`      |
+| Web                     | `apps/web/Dockerfile`   | repository root |
+| Admin                   | `apps/admin/Dockerfile` | repository root |
 
 The web and admin builds take `NEXT_PUBLIC_API_URL` (and the web build also
 takes `NEXT_PUBLIC_MEDIA_ORIGIN` and `NEXT_PUBLIC_PUBLIC_MEDIA_BUCKET`) as build

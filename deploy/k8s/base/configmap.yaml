@@ -8,8 +8,8 @@ data:
   # Production profile. The API refuses to start with placeholder secrets and
   # refuses NOVA_CRYPTO_ENGINE=dev-static-ecdh in this profile.
   NOVA_ENV: production
-  NOVA_HTTP_ADDR: ":8080"
-  NOVA_METRICS_ADDR: ":9090"
+  NOVA_HTTP_ADDR: ':8080'
+  NOVA_METRICS_ADDR: ':9090'
   NOVA_PUBLIC_API_URL: https://api.nova.example
   NOVA_WEB_ORIGIN: https://nova.example
   NOVA_ADMIN_ORIGIN: https://admin.nova.example
@@ -17,7 +17,7 @@ data:
   NOVA_S3_PRIVATE_BUCKET: nova-private
   NOVA_S3_PUBLIC_BUCKET: nova-public
   NOVA_SMTP_ADDR: smtp.nova.example:587
-  NOVA_MAIL_FROM: "Nova <no-reply@nova.example>"
+  NOVA_MAIL_FROM: 'Nova <no-reply@nova.example>'
   NOVA_WEBAUTHN_RP_ID: nova.example
   NOVA_WEBAUTHN_RP_NAME: Nova
   # P12 is blocked on the audited Signal implementation decision (ADR-008).
@@ -25,6 +25,6 @@ data:
   NOVA_CRYPTO_ENGINE: signal
   NOVA_OTEL_TRACES_EXPORTER: none
   NOVA_PUSH_PROVIDER: log
-  NOVA_PUSH_FCM_ENDPOINT: ""
-  NOVA_PUSH_APNS_ENDPOINT: ""
-  NOVA_PUSH_WEBPUSH_ENDPOINT: ""
+  NOVA_PUSH_FCM_ENDPOINT: ''
+  NOVA_PUSH_APNS_ENDPOINT: ''
+  NOVA_PUSH_WEBPUSH_ENDPOINT: ''

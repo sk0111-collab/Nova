@@ -5,12 +5,12 @@ from production incidents. It is an operator runbook, not a legal notice.
 
 ## Severity levels
 
-| Severity | Meaning | Examples | Initial response |
-|---|---|---|---|
-| SEV-1 | Active security breach, data loss, or full outage | Credential leak, unauthorized admin access, DB corruption/loss, total API outage | Immediate, continuous until contained |
-| SEV-2 | Major degradation or contained security issue | Elevated 5xx, WS outage, push/email outage, suspicious auth pattern, failed migration | Within 30 minutes |
-| SEV-3 | Partial degradation, no data loss | Single background job failing, elevated latency, non-critical UI errors | Same business day |
-| SEV-4 | Minor defect / follow-up | Cosmetic bug, doc gap, low-volume error | Normal backlog |
+| Severity | Meaning                                           | Examples                                                                              | Initial response                      |
+| -------- | ------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------- |
+| SEV-1    | Active security breach, data loss, or full outage | Credential leak, unauthorized admin access, DB corruption/loss, total API outage      | Immediate, continuous until contained |
+| SEV-2    | Major degradation or contained security issue     | Elevated 5xx, WS outage, push/email outage, suspicious auth pattern, failed migration | Within 30 minutes                     |
+| SEV-3    | Partial degradation, no data loss                 | Single background job failing, elevated latency, non-critical UI errors               | Same business day                     |
+| SEV-4    | Minor defect / follow-up                          | Cosmetic bug, doc gap, low-volume error                                               | Normal backlog                        |
 
 Escalate one level when customer data confidentiality/integrity is uncertain.
 

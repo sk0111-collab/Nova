@@ -16,12 +16,12 @@ terraform plan -out=tfplan     # requires credentials and tfvars
 
 ## What is created
 
-| Resource | Purpose | Connection |
-|---|---|---|
-| `aws_db_instance.postgres` | Multi-AZ Postgres 16, gp3, encrypted, 7-day backups, deletion protection | `NOVA_DB_URL` |
-| `aws_elasticache_replication_group.redis` | Two-node Redis 7.1 with automatic failover, TLS and at-rest encryption | `NOVA_REDIS_URL` |
-| `aws_s3_bucket.private` | Encrypted, versioned, private uploads; denies non-TLS access | `NOVA_S3_PRIVATE_BUCKET` |
-| `aws_s3_bucket.public` | Public-read media objects with presigned-upload CORS | `NOVA_S3_PUBLIC_BUCKET` |
+| Resource                                  | Purpose                                                                  | Connection               |
+| ----------------------------------------- | ------------------------------------------------------------------------ | ------------------------ |
+| `aws_db_instance.postgres`                | Multi-AZ Postgres 16, gp3, encrypted, 7-day backups, deletion protection | `NOVA_DB_URL`            |
+| `aws_elasticache_replication_group.redis` | Two-node Redis 7.1 with automatic failover, TLS and at-rest encryption   | `NOVA_REDIS_URL`         |
+| `aws_s3_bucket.private`                   | Encrypted, versioned, private uploads; denies non-TLS access             | `NOVA_S3_PRIVATE_BUCKET` |
+| `aws_s3_bucket.public`                    | Public-read media objects with presigned-upload CORS                     | `NOVA_S3_PUBLIC_BUCKET`  |
 
 Security groups only accept Postgres/Redis traffic from
 `app_security_group_ids`; the databases live in `private_subnet_ids` and are not
