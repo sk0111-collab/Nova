@@ -549,7 +549,7 @@ func TestHomeAndExploreFeeds(t *testing.T) {
 	// an artefact of a handful of rows. The queries are the representative
 	// keyset shapes behind the feed handlers: per-author lookup for home and
 	// public partial-index ordering for explore.
-	fsSeedPlanPosts(t, env, author.id, 80)
+	fsSeedPlanPosts(t, env, author.id, 5000)
 	homePlan := fsExplainPlan(t, env, `
 		SELECT p.id FROM posts p
 		WHERE p.author_id = ANY($1::uuid[]) AND p.deleted_at IS NULL
@@ -576,8 +576,11 @@ func fsSeedPlanPosts(t *testing.T, env *fsEnv, authorID uuid.UUID, count int) {
 		FROM generate_series(1, $2) g`, authorID, count); err != nil {
 		t.Fatalf("seed plan rows: %v", err)
 	}
-	if _, err := env.database.Pool.Exec(context.Background(), `ANALYZE posts`); err != nil {
-		t.Fatalf("analyze posts: %v", err)
+	// VACUUM ANALYZE refreshes planner stats and the visibility map so the
+	// covering partial indexes can be used as an index-only scan, as they are
+	// on an autovacuumed production table rather than a freshly seeded one.
+	if _, err := env.database.Pool.Exec(context.Background(), `VACUUM ANALYZE posts`); err != nil {
+		t.Fatalf("vacuum analyze posts: %v", err)
 	}
 }
 
