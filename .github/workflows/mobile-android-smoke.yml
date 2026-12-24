@@ -1,0 +1,98 @@
+name: Mobile Android Emulator Smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_run_id:
+        description: 'Optional Mobile Android Debug APK run ID; defaults to latest successful run'
+        required: false
+        type: string
+
+jobs:
+  emulator-smoke:
+    name: Android emulator smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check KVM availability
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo '::error::/dev/kvm unavailable; cannot boot an x86_64 Android emulator'
+            exit 1
+          fi
+          ls -l /dev/kvm
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@7731365548f3f81c15d4c49c8f1d29101e02cdcf # v4.0.2
+
+      - name: Install emulator system image
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "system-images;android-35;google_apis;x86_64" "emulator" "platform-tools"
+
+      - name: Download APK artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APK_RUN_ID: ${{ inputs.apk_run_id }}
+        run: |
+          RUN_ID="$APK_RUN_ID"
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID=$(gh run list --workflow=mobile-android-apk.yml --status=success --limit=1 --json databaseId --jq '.[0].databaseId')
+          fi
+          test -n "$RUN_ID"
+          echo "Using APK workflow run $RUN_ID"
+          gh run download "$RUN_ID" -n nova-mobile-apk -D apk
+          find apk -name '*.apk' -print
+
+      - name: Boot emulator
+        run: |
+          echo no | avdmanager create avd -n nova-smoke -k "system-images;android-35;google_apis;x86_64" --force
+          emulator -avd nova-smoke -no-boot-anim -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 &
+          adb wait-for-device
+          for i in $(seq 1 90); do
+            boot=$(adb shell getprop sys.boot_completed | tr -d '\r')
+            if [ "$boot" = "1" ]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+
+      - name: Install, launch, and inspect APK
+        run: |
+          APK=$(find apk -name '*.apk' | head -n 1)
+          test -n "$APK"
+          adb install -r "$APK"
+          adb shell monkey -p com.nova.app -c android.intent.category.LAUNCHER 1
+          sleep 10
+          PID=$(adb shell pidof com.nova.app | tr -d '\r')
+          echo "APP_PID=$PID"
+          test -n "$PID"
+          adb logcat -d > logcat.txt
+          if grep -q 'FATAL EXCEPTION' logcat.txt; then
+            echo '::error::Fatal exception observed in logcat'
+            grep -A 15 'FATAL EXCEPTION' logcat.txt
+            exit 1
+          fi
+          adb exec-out screencap -p > screencap.png
+          test -s screencap.png
+
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nova-android-smoke-evidence
+          path: |
+            logcat.txt
+            screencap.png
+          if-no-files-found: warn
