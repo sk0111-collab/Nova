@@ -52,4 +52,19 @@ export default tseslint.config(
       },
     },
   },
+  {
+    // Expo loads app.config.js as CommonJS; require('./app.json') keeps the
+    // static config as the single source of truth.
+    files: ['apps/mobile/app.config.js'],
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+    },
+    languageOptions: {
+      globals: {
+        module: 'writable',
+        require: 'readonly',
+        process: 'readonly',
+      },
+    },
+  },
 );

@@ -2,6 +2,29 @@ name: Mobile Android Debug APK
 
 on:
   workflow_dispatch:
+    inputs:
+      api_url:
+        description: 'Optional HTTPS API base URL baked into expo.extra.apiUrl'
+        required: false
+        type: string
+      public_media_url:
+        description: 'Optional HTTPS public media base URL baked into expo.extra.publicMediaUrl'
+        required: false
+        type: string
+      standalone_apk:
+        description: 'Embed the JS bundle so the APK runs without Metro'
+        required: true
+        type: boolean
+        default: true
+      abi:
+        description: 'ABI(s) to bundle in the APK'
+        required: true
+        type: choice
+        options:
+          - x86_64
+          - arm64-v8a
+          - x86_64,arm64-v8a
+        default: x86_64
   push:
     paths:
       - 'apps/mobile/**'
@@ -19,6 +42,12 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      CI: '1'
+      NOVA_API_URL: ${{ inputs.api_url }}
+      NOVA_PUBLIC_MEDIA_URL: ${{ inputs.public_media_url }}
+      STANDALONE_APK: ${{ github.event_name == 'push' && 'true' || inputs.standalone_apk }}
+      TARGET_ABI: ${{ inputs.abi || 'x86_64' }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -46,13 +75,51 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build debug APK
+      # apps/mobile/android/ is gitignored, so CI must generate the native
+      # project with Expo prebuild before Gradle can run.
+      - name: Prebuild Android project
+        run: pnpm --filter mobile exec expo prebuild --platform android --no-install
+
+      - name: Verify generated Gradle wrapper
+        run: |
+          test -f apps/mobile/android/gradlew
+          chmod +x apps/mobile/android/gradlew
+
+      # Expo's prebuild release config signs with the debug keystore and bundles
+      # assets/index.android.bundle, so the APK runs standalone (no Metro).
+      - name: Build standalone debug-signed APK
+        if: env.STANDALONE_APK == 'true'
         working-directory: apps/mobile/android
-        run: chmod +x ./gradlew && ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures="$TARGET_ABI"
+
+      - name: Build Metro debug APK
+        if: env.STANDALONE_APK != 'true'
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleDebug --no-daemon -PreactNativeArchitectures="$TARGET_ABI"
+
+      - name: Inspect APK contents
+        run: |
+          APK=$(find apps/mobile/android/app/build/outputs/apk -name '*.apk' | head -n 1)
+          test -n "$APK"
+          echo "APK=$APK"
+          echo "--- minSdkVersion ---"
+          grep -E 'minSdk' apps/mobile/android/app/build.gradle || true
+          echo "--- bundled ABIs ---"
+          unzip -l "$APK" | awk '/ lib\/[^/]+\// { split($4, parts, "/"); print parts[2] }' | sort -u | sed 's/^/ABI: /'
+          echo "--- JS bundle ---"
+          if unzip -l "$APK" | grep -q 'assets/index.android.bundle'; then
+            echo 'assets/index.android.bundle: PRESENT'
+          else
+            echo 'assets/index.android.bundle: ABSENT'
+            if [ "$STANDALONE_APK" = 'true' ]; then
+              echo '::error::standalone_apk=true requires assets/index.android.bundle in the APK'
+              exit 1
+            fi
+          fi
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: nova-mobile-debug-apk
-          path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
+          name: nova-mobile-apk
+          path: apps/mobile/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
