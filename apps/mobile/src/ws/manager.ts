@@ -71,8 +71,9 @@ export interface RealtimeManagerOptions {
 
 function toWebSocketBase(apiUrl: string): string {
   const withoutScheme = apiUrl.replace(/^https?:\/\//, '');
-  // Local development uses http://localhost and needs ws://; production/staging
-  // use https:// and get wss://. Do not allow insecure WS for non-local hosts.
+  // Local development uses http://localhost and needs an insecure local WS
+  // scheme; production/staging use https:// and get wss://. Do not allow
+  // insecure WS for non-local hosts.
   const host = withoutScheme.split('/')[0] ?? '';
   const isLocalHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host);
   const localDevScheme = 'ws:' + '//'; // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- localhost-only development fallback; non-local hosts use wss://

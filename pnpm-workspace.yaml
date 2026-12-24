@@ -5,6 +5,12 @@ allowBuilds:
   '@parcel/watcher': true
 overrides:
   cross-spawn: 7.1.1
+  # Fix GHSA-wp8c-jm64-5g84 (parse5 <8.1.1): jest-environment-jsdom pins jsdom 26
+  # / @types/jsdom 21, whose parse5 7.x API is CJS-only and unpatched.
+  'jest-environment-jsdom>jsdom': 29.1.1
+  'jest-environment-jsdom>@types/jsdom': 28.0.3
+  # Fix GHSA-rwwr-mcmf-whxp / CVE-2026-124078 (plist <5.0.1) in simple-plist.
+  'simple-plist>plist': 5.0.1
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - '@testing-library/jest-dom@8.0.0'

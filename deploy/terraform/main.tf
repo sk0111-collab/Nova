@@ -170,8 +170,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "private" {
 
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "aws:kms"
-      kms_key_id    = aws_kms_key.media.arn
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.media.arn
     }
     bucket_key_enabled = true
   }
@@ -254,8 +254,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "public" {
 
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "aws:kms"
-      kms_key_id    = aws_kms_key.media.arn
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.media.arn
     }
     bucket_key_enabled = true
   }

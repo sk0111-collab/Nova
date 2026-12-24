@@ -106,6 +106,10 @@ jobs:
             echo "NOVA_S3_SECRET_KEY=$(openssl rand -hex 24)"
           } >> "$GITHUB_ENV"
 
+      - name: Apply migrations
+        working-directory: apps/api
+        run: go run ./cmd/migrate up
+
       - run: make test-payload-privacy
       - run: make test
       - run: make test-integration
