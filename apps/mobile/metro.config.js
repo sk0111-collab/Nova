@@ -11,6 +11,9 @@ config.watchFolders = [workspaceRoot];
 config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, 'node_modules'),
   path.resolve(workspaceRoot, 'node_modules'),
+  // pnpm hoists transitive dependencies (e.g. whatwg-fetch used by
+  // @expo/metro-runtime) into the virtual store's shared node_modules.
+  path.resolve(workspaceRoot, 'node_modules/.pnpm/node_modules'),
 ];
 config.resolver.disableHierarchicalLookup = true;
 
